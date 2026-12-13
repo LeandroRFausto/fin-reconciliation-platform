@@ -1,0 +1,66 @@
+{
+  "name": "Fin Reconciliation Contract-Driven Streaming Ingestion",
+  "description": "Reads JSON events from Pub/Sub, deduplicates per event_id over FixedWindows, validates against YAML Data Contract, writes valid rows to BigQuery Bronze, routes malformed/invalid events to Pub/Sub DLQ, and updates Firestore.",
+  "parameters": [
+    {
+      "name": "input_subscription",
+      "label": "Pub/Sub Input Subscription",
+      "helpText": "Full subscription path projects/<PROJECT>/subscriptions/<SUB>.",
+      "isOptional": false
+    },
+    {
+      "name": "contract_path",
+      "label": "YAML Data Contract Path",
+      "helpText": "Local (/template/contracts/...) or GCS path (gs://...) to YAML contract.",
+      "isOptional": false
+    },
+    {
+      "name": "output_table",
+      "label": "BigQuery Streaming Table",
+      "helpText": "Target BigQuery table in PROJECT:DATASET.TABLE format.",
+      "isOptional": false
+    },
+    {
+      "name": "dlq_topic",
+      "label": "Pub/Sub DLQ Topic",
+      "helpText": "Full Pub/Sub DLQ topic path projects/<PROJECT>/topics/<TOPIC>.",
+      "isOptional": false
+    },
+    {
+      "name": "reference_date",
+      "label": "Reference Date",
+      "helpText": "Reference date (YYYY-MM-DD) for future-date validation.",
+      "isOptional": true
+    },
+    {
+      "name": "window_seconds",
+      "label": "Window Duration (Seconds)",
+      "helpText": "FixedWindow size in seconds for at-least-once deduplication.",
+      "isOptional": true
+    },
+    {
+      "name": "run_id",
+      "label": "Run ID",
+      "helpText": "Run identifier for Firestore observability.",
+      "isOptional": true
+    },
+    {
+      "name": "firestore_collection",
+      "label": "Firestore Collection",
+      "helpText": "Firestore collection for streaming window state.",
+      "isOptional": true
+    },
+    {
+      "name": "test_mode",
+      "label": "Test Mode",
+      "helpText": "String boolean ('True'/'False') for synthetic smoke test.",
+      "isOptional": true
+    },
+    {
+      "name": "sdk_container_image",
+      "label": "SDK Container Image",
+      "helpText": "Single-image Flex Template worker container image URI.",
+      "isOptional": false
+    }
+  ]
+}

@@ -1,0 +1,91 @@
+name: gateway_events
+version: "1.0.0"
+owner: payments-platform-team
+description: Payment gateway transaction events ingested into Bronze and validated prior to reconciliation.
+sla_freshness_minutes: 60
+pii_columns:
+  - customer_document_hash
+  - card_pan_masked
+columns:
+  - name: event_id
+    type: string
+    nullable: false
+  - name: transaction_id
+    type: string
+    nullable: false
+  - name: order_id
+    type: string
+    nullable: false
+  - name: merchant_id
+    type: string
+    nullable: false
+  - name: acquirer_id
+    type: string
+    nullable: false
+    allowed_values:
+      - ACQ_STONE
+      - ACQ_CIELO
+      - ACQ_REDE
+      - ACQ_PAGSEGURO
+      - ACQ_ADIQ
+  - name: product_type
+    type: string
+    nullable: false
+    allowed_values:
+      - PIX
+      - CREDITO_AVISTA
+      - CREDITO_PARCELADO
+      - DEBITO
+      - BOLETO
+  - name: installments
+    type: int32
+    nullable: false
+    min: 1
+    max: 12
+  - name: gross_amount
+    type: float64
+    nullable: false
+    min: 0.01
+  - name: mdr_rate_applied
+    type: float64
+    nullable: false
+    min: 0.0
+    max: 0.25
+  - name: mdr_fee_amount
+    type: float64
+    nullable: false
+    min: 0.0
+  - name: net_amount
+    type: float64
+    nullable: false
+    min: 0.0
+  - name: currency
+    type: string
+    nullable: false
+    allowed_values:
+      - BRL
+  - name: gateway_status
+    type: string
+    nullable: false
+    allowed_values:
+      - APPROVED
+      - CHARGEBACK
+      - REFUNDED
+  - name: customer_document_hash
+    type: string
+    nullable: false
+    pii: LGPD_PII
+  - name: card_pan_masked
+    type: string
+    nullable: true
+    pii: PCI_MASKED
+  - name: transaction_ts
+    type: string
+    nullable: false
+  - name: transaction_date
+    type: date
+    nullable: false
+    no_future_dates: true
+  - name: ingestion_date
+    type: date
+    nullable: false

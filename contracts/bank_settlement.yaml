@@ -1,0 +1,68 @@
+name: bank_settlement
+version: "1.0.0"
+owner: treasury-settlement-team
+description: Acquirer and bank settlement records (D+1/D+2/D+3) used for financial reconciliation.
+sla_freshness_minutes: 120
+pii_columns:
+  - merchant_bank_account
+columns:
+  - name: settlement_id
+    type: string
+    nullable: false
+  - name: transaction_id
+    type: string
+    nullable: false
+  - name: merchant_id
+    type: string
+    nullable: false
+  - name: acquirer_id
+    type: string
+    nullable: false
+    allowed_values:
+      - ACQ_STONE
+      - ACQ_CIELO
+      - ACQ_REDE
+      - ACQ_PAGSEGURO
+      - ACQ_ADIQ
+  - name: product_type
+    type: string
+    nullable: false
+    allowed_values:
+      - PIX
+      - CREDITO_AVISTA
+      - CREDITO_PARCELADO
+      - DEBITO
+      - BOLETO
+  - name: settled_gross_amount
+    type: float64
+    nullable: false
+    min: 0.01
+  - name: settled_mdr_fee
+    type: float64
+    nullable: false
+    min: 0.0
+  - name: settled_net_amount
+    type: float64
+    nullable: false
+    min: 0.0
+  - name: settlement_date
+    type: date
+    nullable: false
+  - name: transaction_date
+    type: date
+    nullable: false
+    no_future_dates: true
+  - name: settlement_status
+    type: string
+    nullable: false
+    allowed_values:
+      - SETTLED
+      - ADJUSTED
+      - CHARGEBACK_DEBIT
+  - name: merchant_bank_account
+    type: string
+    nullable: false
+    pii: LGPD_FINANCIAL
+  - name: ingestion_date
+    type: date
+    nullable: false

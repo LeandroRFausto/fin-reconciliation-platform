@@ -1,0 +1,33 @@
+bundle:
+  name: fin-reconciliation-lakehouse
+
+include:
+  - resources/*.yml
+
+variables:
+  catalog:
+    description: Unity Catalog target catalog
+    default: conciliacao_catalog
+  schema:
+    description: Target schema for SDP materialized views
+    default: gold
+  warehouse_id:
+    description: Serverless SQL Warehouse ID
+    default: e10919d7683c2425
+  app_name:
+    description: Namespaced Databricks App name (<= 30 chars, lowercase + hyphens)
+    default: recon-${workspace.current_user.domain_friendly_name}
+
+targets:
+  dev:
+    mode: development
+    default: true
+    workspace:
+      host: https://dbc-2fcfa2bb-92ea.cloud.databricks.com
+
+  prod:
+    mode: production
+    variables:
+      app_name: fin-reconciliation-app
+    workspace:
+      host: https://dbc-2fcfa2bb-92ea.cloud.databricks.com

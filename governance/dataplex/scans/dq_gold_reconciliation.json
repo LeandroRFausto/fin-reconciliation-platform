@@ -1,0 +1,61 @@
+{
+  "samplingPercent": 5.0,
+  "rules": [
+    {
+      "name": "transaction-id-not-null",
+      "dimension": "COMPLETENESS",
+      "column": "transaction_id",
+      "nonNullExpectation": {}
+    },
+    {
+      "name": "merchant-id-not-null",
+      "dimension": "COMPLETENESS",
+      "column": "merchant_id",
+      "nonNullExpectation": {}
+    },
+    {
+      "name": "gross-amount-positive",
+      "dimension": "VALIDITY",
+      "column": "gross_amount",
+      "rangeExpectation": {
+        "minValue": "0.01",
+        "strictMinEnabled": false
+      }
+    },
+    {
+      "name": "valid-product-domain",
+      "dimension": "CONSISTENCY",
+      "column": "product_type",
+      "setExpectation": {
+        "values": [
+          "PIX",
+          "CREDITO_AVISTA",
+          "CREDITO_PARCELADO",
+          "DEBITO",
+          "BOLETO"
+        ]
+      }
+    },
+    {
+      "name": "valid-reconciliation-status",
+      "dimension": "INTEGRITY",
+      "column": "status_conciliacao",
+      "setExpectation": {
+        "values": [
+          "CONCILIADO",
+          "CONCILIADO_LIQUIDACAO_TARDIA",
+          "DIVERGENCIA_VALOR",
+          "ORFAO_GATEWAY",
+          "CHARGEBACK_SEM_LIQUIDACAO"
+        ]
+      }
+    },
+    {
+      "name": "double-entry-accounting-invariant",
+      "dimension": "ACCURACY",
+      "rowConditionExpectation": {
+        "sqlExpression": "status_conciliacao NOT IN ('CONCILIADO', 'CONCILIADO_LIQUIDACAO_TARDIA') OR ABS((gross_amount - mdr_fee_amount) - settled_net_amount) <= 0.01"
+      }
+    }
+  ]
+}

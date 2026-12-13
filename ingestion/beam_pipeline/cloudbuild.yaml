@@ -1,0 +1,33 @@
+steps:
+  - name: gcr.io/cloud-builders/docker
+    id: build-batch-image
+    args:
+      - build
+      - -f
+      - ingestion/beam_pipeline/Dockerfile.batch
+      - -t
+      - ${_AR_REPO}/beam-batch:${_TAG}
+      - .
+
+  - name: gcr.io/cloud-builders/docker
+    id: build-streaming-image
+    args:
+      - build
+      - -f
+      - ingestion/beam_pipeline/Dockerfile.streaming
+      - -t
+      - ${_AR_REPO}/beam-streaming:${_TAG}
+      - .
+
+images:
+  - ${_AR_REPO}/beam-batch:${_TAG}
+  - ${_AR_REPO}/beam-streaming:${_TAG}
+
+substitutions:
+  _AR_REPO: us-central1-docker.pkg.dev/fin-recon-leandro-dev/fin-recon-images
+  _TAG: v1
+
+options:
+  workerRelease: regular
+  machineType: E2_HIGHCPU_8
+  logging: CLOUD_LOGGING_ONLY

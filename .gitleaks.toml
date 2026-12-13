@@ -1,0 +1,29 @@
+title = "Fin Reconciliation Platform — Gitleaks Security Policy"
+
+[extend]
+useDefault = true
+
+[[rules]]
+id = "gcp-service-account-json"
+description = "Detect GCP Service Account private key JSON"
+regex = '''"type"\s*:\s*"service_account"'''
+tags = ["gcp", "secret", "iam"]
+
+[[rules]]
+id = "databricks-pat-token"
+description = "Detect Databricks Personal Access Token"
+regex = '''dapi[0-9a-f]{32}'''
+tags = ["databricks", "secret"]
+
+[[rules]]
+id = "discord-slack-webhook"
+description = "Detect hardcoded Discord or Slack webhook URLs"
+regex = '''https://(discord(app)?\.com/api/webhooks|hooks\.slack\.com/services)/[^\s"']+'''
+tags = ["webhook", "secret"]
+
+[allowlist]
+description = "Ignore example/template files"
+paths = [
+  '''terraform\.tfvars\.example$''',
+  '''\.env\.example$''',
+]

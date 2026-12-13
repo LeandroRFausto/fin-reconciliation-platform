@@ -1,0 +1,44 @@
+name: dbt_conciliacao
+version: "1.0.0"
+config-version: 2
+
+profile: dbt_conciliacao
+
+model-paths: ["models"]
+analysis-paths: ["analyses"]
+test-paths: ["tests"]
+seed-paths: ["seeds"]
+macro-paths: ["macros"]
+snapshot-paths: ["snapshots"]
+
+clean-targets:
+  - target
+  - dbt_packages
+
+models:
+  dbt_conciliacao:
+    intermediate:
+      +schema: silver
+      +materialized: table
+      +labels:
+        layer: intermediate
+        datacloud: antigravity
+    marts:
+      +schema: gold
+      +materialized: table
+      +labels:
+        layer: gold
+        datacloud: antigravity
+    finops:
+      +schema: finops
+      +materialized: view
+      +labels:
+        layer: finops
+        datacloud: antigravity
+
+snapshots:
+  dbt_conciliacao:
+    +target_schema: gold
+    +labels:
+      layer: gold_scd2
+      datacloud: antigravity

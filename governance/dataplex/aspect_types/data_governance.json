@@ -1,0 +1,46 @@
+{
+  "name": "data_governance",
+  "type": "record",
+  "recordFields": [
+    {
+      "name": "owner",
+      "type": "string",
+      "index": 1,
+      "annotations": { "displayName": "Data Owner" },
+      "constraints": { "required": true }
+    },
+    {
+      "name": "domain",
+      "type": "string",
+      "index": 2,
+      "annotations": { "displayName": "Business Domain" },
+      "constraints": { "required": true }
+    },
+    {
+      "name": "pii_classification",
+      "type": "enum",
+      "index": 3,
+      "annotations": { "displayName": "PII / Regulatory Classification" },
+      "constraints": { "required": true },
+      "enumValues": [
+        { "index": 1, "name": "PUBLIC" },
+        { "index": 2, "name": "INTERNAL" },
+        { "index": 3, "name": "CONFIDENTIAL_LGPD_PCI" }
+      ]
+    },
+    {
+      "name": "sla_freshness_minutes",
+      "type": "int",
+      "index": 4,
+      "annotations": { "displayName": "Freshness SLA (Minutes)" },
+      "constraints": { "required": true }
+    },
+    {
+      "name": "cost_center",
+      "type": "string",
+      "index": 5,
+      "annotations": { "displayName": "FinOps Cost Center" },
+      "constraints": { "required": true }
+    }
+  ]
+}

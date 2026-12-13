@@ -1,0 +1,403 @@
+# Event-Driven Financial Reconciliation Orchestrator (Cloud Workflows)
+# Triggered by Eventarc (google.cloud.storage.object.v1.finalized) on gs://fin-recon-leandro-dev-raw
+# Flow:
+#   1. Parse GCS event & filter valid contract prefixes (gateway_events, bank_settlement, erp_orders)
+#   2. Invoke OIDC-protected Cloud Run Function (validate-gcs-contract)
+#   3. Branch via switch: if schema drift / invalid_rate > 2% -> Firestore FAILED + Discord Alert + raise
+#   4. Compile & Invoke GCP Dataform workspace via REST API (OAuth2) with polling & timeout
+#   5. Query BigQuery Gold & Quarentena KPIs (reconciliation_rate, divergence_rate, dlq_rate)
+#   6. Persist run audit in Firestore (reconciliation_runs)
+#   7. Alert Discord via Secret Manager webhook if divergence > 2% or DLQ > 2%
+
+main:
+  params: [event]
+  steps:
+    - init:
+        assign:
+          - project_id: "fin-recon-leandro-dev"
+          - region: "us-central1"
+          - dataform_repo: "fin-recon-dataform"
+          - dataform_workspace: "main-sync"
+          - validator_url: "https://validate-gcs-contract-ne2nlwbfea-uc.a.run.app"
+          - execution_id: '${sys.get_env("GOOGLE_CLOUD_WORKFLOW_EXECUTION_ID")}'
+          - bucket: '${event.data.bucket}'
+          - object_name: '${event.data.name}'
+          - reference_date: '${default(map.get(event.data, "reference_date"), "2026-12-03")}'
+          - max_invalid_rate_pct: 2.0
+          - max_divergence_rate_pct: 2.0
+          - force_alert: '${default(map.get(event.data, "force_alert"), false)}'
+          - source_prefix: '${text.split(object_name, "/")[0]}'
+
+    - log_start:
+        call: sys.log
+        args:
+          severity: INFO
+          json:
+            event: "WORKFLOW_STARTED"
+            execution_id: '${execution_id}'
+            bucket: '${bucket}'
+            object_name: '${object_name}'
+            source_prefix: '${source_prefix}'
+
+    - filter_object:
+        switch:
+          - condition: '${not (text.match_regex(object_name, "^(gateway_events|bank_settlement|erp_orders)/.*\\.parquet$"))}'
+            return:
+              status: "SKIPPED_NON_CONTRACT_OBJECT"
+              bucket: '${bucket}'
+              object_name: '${object_name}'
+
+    - invoke_oidc_contract_validator:
+        try:
+          call: http.post
+          args:
+            url: '${validator_url}'
+            auth:
+              type: OIDC
+            body:
+              bucket: '${bucket}'
+              object_name: '${object_name}'
+              contract_name: '${source_prefix}'
+              reference_date: '${reference_date}'
+            timeout: 120
+          result: validator_resp
+        except:
+          as: e
+          steps:
+            - handle_validator_http_error:
+                call: notify_and_record_failure
+                args:
+                  project_id: '${project_id}'
+                  execution_id: '${execution_id}'
+                  bucket: '${bucket}'
+                  object_name: '${object_name}'
+                  stage: "OIDC_CONTRACT_VALIDATOR"
+                  reason: '${"Validator HTTP call failed - " + json.encode_to_string(e)}'
+            - raise_validator_error:
+                raise: '${e}'
+
+    - evaluate_contract_verdict:
+        assign:
+          - verdict: '${validator_resp.body}'
+          - invalid_rate: '${default(map.get(verdict, "invalid_rate_pct"), 100.0)}'
+          - missing_cols: '${default(map.get(verdict, "missing_columns"), [])}'
+          - total_rows: '${default(map.get(verdict, "total_rows"), 0)}'
+          - invalid_rows: '${default(map.get(verdict, "invalid_rows"), 0)}'
+
+    - check_contract_gate:
+        switch:
+          - condition: '${len(missing_cols) > 0 or invalid_rate > max_invalid_rate_pct}'
+            steps:
+              - log_contract_breach:
+                  call: sys.log
+                  args:
+                    severity: ERROR
+                    json:
+                      event: "FAILED_CONTRACT"
+                      execution_id: '${execution_id}'
+                      gcs_uri: '${"gs://" + bucket + "/" + object_name}'
+                      missing_columns: '${missing_cols}'
+                      invalid_rate_pct: '${invalid_rate}'
+                      rejection_breakdown: '${default(map.get(verdict, "rejection_breakdown"), null)}'
+              - alert_contract_breach:
+                  call: notify_and_record_failure
+                  args:
+                    project_id: '${project_id}'
+                    execution_id: '${execution_id}'
+                    bucket: '${bucket}'
+                    object_name: '${object_name}'
+                    stage: "DATA_CONTRACT_GATE"
+                    reason: '${"Schema/Contract violation (" + string(invalid_rows) + "/" + string(total_rows) + " invalid, " + string(invalid_rate) + "%, missing=" + json.encode_to_string(missing_cols) + ")"}'
+              - raise_contract_breach:
+                  raise:
+                    code: "FAILED_CONTRACT"
+                    message: '${"Contract gate blocked gs://" + bucket + "/" + object_name}'
+                    verdict: '${verdict}'
+
+    - compile_dataform_workspace:
+        try:
+          call: http.post
+          args:
+            url: '${"https://dataform.googleapis.com/v1beta1/projects/" + project_id + "/locations/" + region + "/repositories/" + dataform_repo + "/compilationResults"}'
+            auth:
+              type: OAuth2
+            body:
+              workspace: '${"projects/" + project_id + "/locations/" + region + "/repositories/" + dataform_repo + "/workspaces/" + dataform_workspace}'
+              codeCompilationConfig:
+                defaultDatabase: '${project_id}'
+                defaultLocation: '${region}'
+          result: compile_resp
+        except:
+          as: e
+          steps:
+            - alert_compile_failure:
+                call: notify_and_record_failure
+                args:
+                  project_id: '${project_id}'
+                  execution_id: '${execution_id}'
+                  bucket: '${bucket}'
+                  object_name: '${object_name}'
+                  stage: "DATAFORM_COMPILE"
+                  reason: '${"Dataform compilation failed - " + json.encode_to_string(e)}'
+            - raise_compile_error:
+                raise: '${e}'
+
+    - invoke_dataform_workflow:
+        call: http.post
+        args:
+          url: '${"https://dataform.googleapis.com/v1beta1/projects/" + project_id + "/locations/" + region + "/repositories/" + dataform_repo + "/workflowInvocations"}'
+          auth:
+            type: OAuth2
+          body:
+            compilationResult: '${compile_resp.body.name}'
+            invocationConfig:
+              includedTargets:
+                - database: '${project_id}'
+                  schema: "silver"
+                  name: "silver_gateway_events"
+                - database: '${project_id}'
+                  schema: "quarentena"
+                  name: "quarentena_transacoes_invalidas"
+                - database: '${project_id}'
+                  schema: "quarentena"
+                  name: "assert_layer_parity_bronze_silver"
+              transitiveDependenciesIncluded: true
+              transitiveDependentsIncluded: false
+        result: invoke_resp
+
+    - init_polling:
+        assign:
+          - invocation_name: '${invoke_resp.body.name}'
+          - invocation_state: '${invoke_resp.body.state}'
+          - poll_count: 0
+          - max_polls: 36
+
+    - poll_dataform_loop:
+        switch:
+          - condition: '${invocation_state == "SUCCEEDED"}'
+            next: query_reconciliation_kpis
+          - condition: '${invocation_state == "FAILED" or invocation_state == "CANCELLED" or invocation_state == "CANCELING"}'
+            steps:
+              - alert_dataform_failed:
+                  call: notify_and_record_failure
+                  args:
+                    project_id: '${project_id}'
+                    execution_id: '${execution_id}'
+                    bucket: '${bucket}'
+                    object_name: '${object_name}'
+                    stage: "DATAFORM_INVOCATION"
+                    reason: '${"Dataform invocation " + invocation_name + " ended with state " + invocation_state}'
+              - raise_dataform_failed:
+                  raise:
+                    code: "DATAFORM_FAILED"
+                    invocation: '${invocation_name}'
+                    state: '${invocation_state}'
+          - condition: '${poll_count >= max_polls}'
+            steps:
+              - alert_dataform_timeout:
+                  call: notify_and_record_failure
+                  args:
+                    project_id: '${project_id}'
+                    execution_id: '${execution_id}'
+                    bucket: '${bucket}'
+                    object_name: '${object_name}'
+                    stage: "DATAFORM_TIMEOUT"
+                    reason: '${"Dataform invocation timed out after " + string(poll_count * 5) + "s"}'
+              - raise_dataform_timeout:
+                  raise:
+                    code: "DATAFORM_TIMEOUT"
+                    invocation: '${invocation_name}'
+        next: wait_and_poll_dataform
+
+    - wait_and_poll_dataform:
+        call: sys.sleep
+        args:
+          seconds: 5
+        next: fetch_invocation_status
+
+    - fetch_invocation_status:
+        call: http.get
+        args:
+          url: '${"https://dataform.googleapis.com/v1beta1/" + invocation_name}'
+          auth:
+            type: OAuth2
+        result: poll_resp
+
+    - update_poll_state:
+        assign:
+          - invocation_state: '${poll_resp.body.state}'
+          - poll_count: '${poll_count + 1}'
+        next: poll_dataform_loop
+
+    - query_reconciliation_kpis:
+        call: googleapis.bigquery.v2.jobs.query
+        args:
+          projectId: '${project_id}'
+          body:
+            useLegacySql: false
+            location: '${region}'
+            labels:
+              datacloud: "antigravity"
+              orchestrator: "cloud_workflows"
+            query: >-
+              WITH g AS (
+                SELECT
+                  COUNT(*) AS total_tx,
+                  COUNTIF(status_conciliacao IN ('CONCILIADO', 'CONCILIADO_LIQUIDACAO_TARDIA')) AS reconciled_tx,
+                  ROUND(SUM(ABS(divergence_amount_brl)), 2) AS divergence_brl
+                FROM `fin-recon-leandro-dev.gold.fct_transacoes_conciliadas`
+              ),
+              q AS (
+                SELECT COUNT(*) AS dlq_rows
+                FROM `fin-recon-leandro-dev.quarentena.quarentena_transacoes_invalidas`
+              )
+              SELECT
+                ROUND(SAFE_DIVIDE(g.reconciled_tx, g.total_tx) * 100.0, 2) AS reconciliation_rate_pct,
+                ROUND(SAFE_DIVIDE(g.total_tx - g.reconciled_tx, g.total_tx) * 100.0, 2) AS divergence_rate_pct,
+                CAST(g.divergence_brl AS FLOAT64) AS divergence_brl,
+                ROUND(SAFE_DIVIDE(q.dlq_rows, g.total_tx + q.dlq_rows) * 100.0, 4) AS dlq_rate_pct
+              FROM g CROSS JOIN q
+        result: bq_resp
+
+    - extract_kpis:
+        assign:
+          - kpi_row: '${bq_resp.rows[0].f}'
+          - reconciliation_rate_pct: '${double(kpi_row[0].v)}'
+          - divergence_rate_pct: '${double(kpi_row[1].v)}'
+          - divergence_brl: '${double(kpi_row[2].v)}'
+          - dlq_rate_pct: '${double(kpi_row[3].v)}'
+          - slo_breached: '${divergence_rate_pct > max_divergence_rate_pct or force_alert}'
+          - final_status: '${if(slo_breached, "WARNING_DIVERGENCE", "SUCCEEDED")}'
+
+    - persist_firestore_success:
+        call: write_firestore_run
+        args:
+          project_id: '${project_id}'
+          doc_id: '${"wf_" + execution_id}'
+          bucket: '${bucket}'
+          object_name: '${object_name}'
+          status: '${final_status}'
+          valid_rows: '${default(map.get(verdict, "valid_rows"), 0)}'
+          invalid_rows: '${invalid_rows}'
+          reconciliation_rate_pct: '${reconciliation_rate_pct}'
+          divergence_brl: '${divergence_brl}'
+          detail: '${"Dataform " + invocation_state + " | DLQ=" + string(dlq_rate_pct) + "%"}'
+
+    - check_slo_alert:
+        switch:
+          - condition: '${slo_breached}'
+            steps:
+              - send_slo_discord_alert:
+                  call: send_discord_webhook
+                  args:
+                    project_id: '${project_id}'
+                    message: '${"⚠️ **[SLO WARNING — Fin Reconciliation]** Execution `" + execution_id + "` | File `gs://" + bucket + "/" + object_name + "` | Reconciliation **" + string(reconciliation_rate_pct) + "%** | Divergence **" + string(divergence_rate_pct) + "%** (R$ " + string(divergence_brl) + ") | DLQ " + string(dlq_rate_pct) + "%"}'
+
+    - return_summary:
+        return:
+          execution_id: '${execution_id}'
+          gcs_uri: '${"gs://" + bucket + "/" + object_name}'
+          contract_status: '${verdict.status}'
+          dataform_invocation: '${invocation_name}'
+          dataform_state: '${invocation_state}'
+          reconciliation_rate_pct: '${reconciliation_rate_pct}'
+          divergence_rate_pct: '${divergence_rate_pct}'
+          divergence_brl: '${divergence_brl}'
+          dlq_rate_pct: '${dlq_rate_pct}'
+          status: '${final_status}'
+
+# ---------------------------------------------------------------------------
+# Subworkflows: Firestore Audit, Secret Manager Webhook & Error Notification
+# ---------------------------------------------------------------------------
+write_firestore_run:
+  params: [project_id, doc_id, bucket, object_name, status, valid_rows, invalid_rows, reconciliation_rate_pct, divergence_brl, detail]
+  steps:
+    - patch_doc:
+        call: http.patch
+        args:
+          url: '${"https://firestore.googleapis.com/v1/projects/" + project_id + "/databases/(default)/documents/reconciliation_runs/" + doc_id}'
+          auth:
+            type: OAuth2
+          body:
+            fields:
+              run_id:
+                stringValue: '${doc_id}'
+              mode:
+                stringValue: "event_driven_workflow"
+              gcs_uri:
+                stringValue: '${"gs://" + bucket + "/" + object_name}'
+              status:
+                stringValue: '${status}'
+              valid_count:
+                integerValue: '${string(valid_rows)}'
+              dlq_count:
+                integerValue: '${string(invalid_rows)}'
+              reconciliation_rate_pct:
+                doubleValue: '${reconciliation_rate_pct}'
+              divergence_brl:
+                doubleValue: '${divergence_brl}'
+              detail:
+                stringValue: '${detail}'
+              updated_at:
+                stringValue: '${time.format(sys.now())}'
+
+send_discord_webhook:
+  params: [project_id, message]
+  steps:
+    - access_secret:
+        call: googleapis.secretmanager.v1.projects.secrets.versions.access
+        args:
+          name: '${"projects/" + project_id + "/secrets/alert-webhook-url/versions/latest"}'
+        result: secret_resp
+    - decode_url:
+        assign:
+          - webhook_url: '${text.decode(base64.decode(secret_resp.payload.data))}'
+    - post_discord:
+        call: http.post
+        args:
+          url: '${webhook_url}'
+          headers:
+            Content-Type: "application/json"
+          body:
+            content: '${message}'
+          timeout: 15
+
+notify_and_record_failure:
+  params: [project_id, execution_id, bucket, object_name, stage, reason]
+  steps:
+    - record_firestore:
+        try:
+          call: write_firestore_run
+          args:
+            project_id: '${project_id}'
+            doc_id: '${"wf_" + execution_id}'
+            bucket: '${bucket}'
+            object_name: '${object_name}'
+            status: '${"FAILED_" + stage}'
+            valid_rows: 0
+            invalid_rows: 0
+            reconciliation_rate_pct: 0.0
+            divergence_brl: 0.0
+            detail: '${reason}'
+        except:
+          as: fe
+          steps:
+            - log_fs_err:
+                call: sys.log
+                args:
+                  severity: WARNING
+                  text: '${"Failed to write Firestore error doc - " + json.encode_to_string(fe)}'
+    - send_alert:
+        try:
+          call: send_discord_webhook
+          args:
+            project_id: '${project_id}'
+            message: '${"🚨 **[ALERTA CRÍTICO — Fin Reconciliation]** Stage `" + stage + "` | Execution `" + execution_id + "` | File `gs://" + bucket + "/" + object_name + "` | Reason " + reason}'
+        except:
+          as: ae
+          steps:
+            - log_alert_err:
+                call: sys.log
+                args:
+                  severity: WARNING
+                  text: '${"Failed to post Discord alert - " + json.encode_to_string(ae)}'

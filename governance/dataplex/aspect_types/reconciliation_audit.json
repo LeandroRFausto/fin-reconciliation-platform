@@ -1,0 +1,46 @@
+{
+  "name": "reconciliation_audit",
+  "type": "record",
+  "recordFields": [
+    {
+      "name": "last_run_id",
+      "type": "string",
+      "index": 1,
+      "annotations": { "displayName": "Last Reconciliation Run ID" },
+      "constraints": { "required": true }
+    },
+    {
+      "name": "reconciliation_rate_pct",
+      "type": "double",
+      "index": 2,
+      "annotations": { "displayName": "Reconciliation Rate (%)" },
+      "constraints": { "required": true }
+    },
+    {
+      "name": "divergence_amount_brl",
+      "type": "double",
+      "index": 3,
+      "annotations": { "displayName": "Total Financial Divergence (BRL)" },
+      "constraints": { "required": true }
+    },
+    {
+      "name": "dlq_rate_pct",
+      "type": "double",
+      "index": 4,
+      "annotations": { "displayName": "DLQ / Quarantine Rate (%)" },
+      "constraints": { "required": true }
+    },
+    {
+      "name": "status",
+      "type": "enum",
+      "index": 5,
+      "annotations": { "displayName": "Audit Status" },
+      "constraints": { "required": true },
+      "enumValues": [
+        { "index": 1, "name": "HEALTHY" },
+        { "index": 2, "name": "WARNING_DIVERGENCE" },
+        { "index": 3, "name": "BREACH_SLO" }
+      ]
+    }
+  ]
+}

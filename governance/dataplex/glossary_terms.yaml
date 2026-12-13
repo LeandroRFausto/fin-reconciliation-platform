@@ -1,0 +1,27 @@
+glossary_id: fin-reconciliation-glossary
+display_name: "Glossário Financeiro — Conciliação & Pagamentos"
+description: "Termos de negócio oficiais do domínio de pagamentos, adquirentes e conciliação contábil."
+location: us-central1
+category:
+  id: pagamentos-conciliacao
+  display_name: "Pagamentos e Conciliação Financeira"
+  description: "Conceitos regulatórios, contábeis e operacionais de liquidação financeira."
+terms:
+  - id: taxa-mdr
+    display_name: "Taxa MDR (Merchant Discount Rate)"
+    description: "Percentual cobrado pela adquirente sobre o valor bruto da transação conforme modalidade (PIX, Débito, Crédito à Vista/Parcelado, Boleto) e vigência histórica (SCD Type 2 em gold.dim_taxas_mdr)."
+  - id: liquidacao-d-mais-1
+    display_name: "Liquidação D+1 / Chegada Tardia (Late-Arriving)"
+    description: "Diferença em dias entre a data da transação no gateway (transaction_date) e o efetivo crédito bancário (settlement_date), tratada via MERGE incremental com janela de lookback D-3."
+  - id: chargeback
+    display_name: "Chargeback"
+    description: "Contestação de pagamento pelo portador do cartão que gera débito ou ausência de liquidação bancária (status CHARGEBACK_SEM_LIQUIDACAO na camada Gold)."
+  - id: transacao-orfa
+    display_name: "Transação Órfã (Gateway Orphan)"
+    description: "Transação aprovada no gateway de pagamentos sem registro correspondente de liquidação bancária (status ORFAO_GATEWAY em gold.fct_divergencias)."
+  - id: split-de-pagamento
+    display_name: "Split de Pagamento"
+    description: "Divisão automática do valor líquido entre marketplace (ex.: MERCHANT_MEGA_001) e sub-lojistas PF/PJ respeitando a invariante contábil de partida dobrada."
+  - id: virada-mensal-arrasto-diario
+    display_name: "Virada Mensal e Arrasto Diário"
+    description: "Consolidação acumulada diária (MTD — arrasto diário) e fechamento contábil por competência mensal (competencia_mes em gold.fct_fechamento_mensal_saldos)."

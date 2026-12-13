@@ -1,0 +1,15 @@
+resources:
+  pipelines:
+    reconciliation_sdp:
+      name: "Fin Reconciliation SDP"
+      catalog: ${var.catalog}
+      schema: ${var.schema}
+      serverless: true
+      continuous: false
+      channel: current
+      root_path: ../src/pipelines/reconciliation
+      libraries:
+        - glob:
+            include: ../src/pipelines/reconciliation/transformations/**
+      configuration:
+        volume_root: /Volumes/${var.catalog}/bronze/landing_raw

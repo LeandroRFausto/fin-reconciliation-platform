@@ -1,0 +1,5 @@
+defaultProject: fin-recon-leandro-dev
+defaultLocation: us-central1
+defaultDataset: silver
+defaultAssertionDataset: quarentena
+dataformCoreVersion: 3.0.0

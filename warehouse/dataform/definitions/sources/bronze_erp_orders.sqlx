@@ -1,0 +1,7 @@
+config {
+  type: "declaration",
+  database: "fin-recon-leandro-dev",
+  schema: "bronze",
+  name: "erp_orders",
+  description: "Internal ERP order ledger for 3-way financial reconciliation"
+}

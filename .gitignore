@@ -1,0 +1,57 @@
+# Python / uv
+.venv/
+__pycache__/
+*.py[cod]
+*$py.class
+.pytest_cache/
+.ruff_cache/
+.mypy_cache/
+dist/
+build/
+*.egg-info/
+
+# Environment & Secrets (NEVER commit)
+.env
+.env.*
+!.env.example
+*credentials*.json
+*service-account*.json
+*.pem
+*.key
+.databrickscfg
+
+# Terraform
+.terraform/
+*.tfstate
+*.tfstate.*
+*.tfvars
+!terraform.tfvars.example
+crash.log
+override.tf
+override.tf.json
+
+# Data & Local Artifacts
+data_local/
+*.parquet
+*.jsonl
+*.csv
+!contracts/*.yaml
+
+# dbt & Dataform
+warehouse/dbt_conciliacao/target/
+warehouse/dbt_conciliacao/dbt_packages/
+warehouse/dbt_conciliacao/logs/
+warehouse/dataform/node_modules/
+.df-credentials.json
+
+# Airflow local
+orchestration/airflow_local/logs/
+orchestration/airflow_local/.astro/
+
+# OS / IDE
+.DS_Store
+.vscode/
+.idea/
+
+# Personal study & presentation notes (local only, never committed)
+private_notes/

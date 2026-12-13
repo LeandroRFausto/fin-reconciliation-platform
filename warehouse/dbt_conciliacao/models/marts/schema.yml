@@ -1,0 +1,106 @@
+version: 2
+
+models:
+  - name: dim_merchants
+    description: Deduplicated PF/PJ merchant dimension (SCD1 current view with LGPD/Financial metadata).
+    columns:
+      - name: merchant_sk
+        tests: [unique, not_null]
+      - name: merchant_id
+        tests: [unique, not_null]
+      - name: person_type
+        tests:
+          - not_null
+          - accepted_values:
+              arguments:
+                values: ['PF', 'PJ']
+      - name: document_number
+        description: Synthetic CPF/CNPJ (deduplicated across PF/PJ registrations)
+        config:
+          meta:
+            pii_classification: LGPD_PII
+        tests: [unique, not_null]
+      - name: merchant_bank_account
+        description: Merchant settlement bank account
+        config:
+          meta:
+            pii_classification: LGPD_FINANCIAL
+
+  - name: dim_adquirentes
+    description: Payment acquirer dimension.
+    columns:
+      - name: acquirer_sk
+        tests: [unique, not_null]
+      - name: acquirer_id
+        tests: [unique, not_null]
+
+  - name: dim_taxas_mdr
+    description: SCD Type 2 historical MDR rates by acquirer and product across Nov/Dec 2026.
+    columns:
+      - name: rate_id
+        tests: [unique, not_null]
+      - name: mdr_rate
+        tests: [not_null]
+
+  - name: dim_calendario
+    description: Calendar dimension supporting daily carry-over and monthly closing (virada mensal).
+    columns:
+      - name: calendar_date
+        tests: [unique, not_null]
+
+  - name: fct_transacoes_conciliadas
+    description: Gold 3-way reconciliation fact table (incremental MERGE with D-3 lookback, partitioned & clustered).
+    columns:
+      - name: transaction_id
+        tests: [unique, not_null]
+      - name: merchant_sk
+        tests:
+          - not_null
+          - relationships:
+              arguments:
+                to: ref('dim_merchants')
+                field: merchant_sk
+      - name: acquirer_sk
+        tests:
+          - not_null
+          - relationships:
+              arguments:
+                to: ref('dim_adquirentes')
+                field: acquirer_sk
+      - name: status_conciliacao
+        tests:
+          - not_null
+          - accepted_values:
+              arguments:
+                values:
+                  - CONCILIADO
+                  - CONCILIADO_LIQUIDACAO_TARDIA
+                  - DIVERGENCIA_VALOR
+                  - ORFAO_GATEWAY
+                  - CHARGEBACK_SEM_LIQUIDACAO
+      - name: customer_document_hash
+        config:
+          meta:
+            pii_classification: LGPD_PII
+      - name: card_pan_masked
+        config:
+          meta:
+            pii_classification: PCI_MASKED
+      - name: merchant_bank_account
+        config:
+          meta:
+            pii_classification: LGPD_FINANCIAL
+
+  - name: fct_divergencias
+    description: Audit mart containing all financial divergences, gateway orphans, and un-settled chargebacks.
+    columns:
+      - name: transaction_id
+        tests: [unique, not_null]
+
+  - name: fct_fechamento_mensal_saldos
+    description: Daily carry-over (arrasto diario) and monthly closing (virada mensal) balances by product and acquirer.
+    columns:
+      - name: competencia_mes
+        tests: [not_null]
+      - name: transaction_date
+        tests: [not_null]

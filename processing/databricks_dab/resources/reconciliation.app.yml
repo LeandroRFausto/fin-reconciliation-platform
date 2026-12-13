@@ -1,0 +1,11 @@
+resources:
+  apps:
+    reconciliation_app:
+      name: ${var.app_name}
+      description: Financial Reconciliation Divergence Explorer (Streamlit + Unity Catalog)
+      source_code_path: ../src/app
+      resources:
+        - name: sql-warehouse
+          sql_warehouse:
+            id: ${var.warehouse_id}
+            permission: CAN_USE

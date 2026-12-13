@@ -1,0 +1,43 @@
+name: erp_orders
+version: "1.0.0"
+owner: erp-finance-team
+description: Internal ERP order ledger expected amounts for 3-way reconciliation.
+sla_freshness_minutes: 60
+pii_columns: []
+columns:
+  - name: order_id
+    type: string
+    nullable: false
+  - name: transaction_id
+    type: string
+    nullable: false
+  - name: merchant_id
+    type: string
+    nullable: false
+  - name: product_type
+    type: string
+    nullable: false
+    allowed_values:
+      - PIX
+      - CREDITO_AVISTA
+      - CREDITO_PARCELADO
+      - DEBITO
+      - BOLETO
+  - name: expected_gross_amount
+    type: float64
+    nullable: false
+    min: 0.01
+  - name: order_status
+    type: string
+    nullable: false
+    allowed_values:
+      - CONFIRMED
+      - CANCELLED
+      - DISPUTED
+  - name: order_date
+    type: date
+    nullable: false
+    no_future_dates: true
+  - name: ingestion_date
+    type: date
+    nullable: false

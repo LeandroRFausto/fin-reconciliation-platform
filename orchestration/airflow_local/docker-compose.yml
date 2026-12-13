@@ -1,0 +1,22 @@
+# Local Airflow 2.10 standalone (zero Cloud Composer cost — FinOps Guard)
+services:
+  airflow-standalone:
+    image: apache/airflow:2.10.5-python3.12
+    container_name: fin-recon-airflow
+    environment:
+      AIRFLOW__CORE__EXECUTOR: SequentialExecutor
+      AIRFLOW__CORE__LOAD_EXAMPLES: "false"
+      AIRFLOW__CORE__DAGS_ARE_PAUSED_AT_CREATION: "false"
+      AIRFLOW__DATABASE__SQL_ALCHEMY_CONN: sqlite:////opt/airflow/airflow.db
+      GCP_PROJECT_ID: fin-recon-leandro-dev
+      GCP_REGION: us-central1
+      FIN_RECON_ROOT: /opt/project
+      AIRFLOW_EXECUTE_LIVE_CLOUD: "false"
+      GOOGLE_APPLICATION_CREDENTIALS: /home/airflow/.config/gcloud/application_default_credentials.json
+    volumes:
+      - ./dags:/opt/airflow/dags:ro
+      - ../..:/opt/project:ro
+      - ${HOME}/.config/gcloud:/home/airflow/.config/gcloud:ro
+    ports:
+      - "8088:8080"
+    command: standalone

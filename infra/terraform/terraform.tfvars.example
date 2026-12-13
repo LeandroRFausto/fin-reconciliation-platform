@@ -1,0 +1,8 @@
+# Copy to terraform.tfvars (gitignored) and fill in your GCP Billing Account ID
+project_id           = "fin-recon-leandro-dev"
+project_number       = "491590999521"
+billing_account_id   = "000000-000000-000000"
+region               = "us-central1"
+environment          = "dev"
+budget_currency_code = "BRL"
+budget_amount        = 300

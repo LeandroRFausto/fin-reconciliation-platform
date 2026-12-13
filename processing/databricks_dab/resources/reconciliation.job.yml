@@ -1,0 +1,20 @@
+resources:
+  jobs:
+    reconciliation_lakeflow_job:
+      name: "Fin Reconciliation Lakeflow Job"
+      tasks:
+        - task_key: run_reconciliation_sdp
+          pipeline_task:
+            pipeline_id: ${resources.pipelines.reconciliation_sdp.id}
+            full_refresh: false
+
+        - task_key: apply_pii_masking_and_audit
+          depends_on:
+            - task_key: run_reconciliation_sdp
+          sql_task:
+            warehouse_id: ${var.warehouse_id}
+            file:
+              path: ../src/apply_masking_audit.sql
+            parameters:
+              catalog: ${var.catalog}
+              schema: ${var.schema}

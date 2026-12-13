@@ -1,0 +1,59 @@
+config {
+  type: "incremental",
+  schema: "silver",
+  name: "silver_bank_settlement",
+  description: "Cleansed, deduplicated bank settlement records (MERGE with D-3 late-arriving lookback).",
+  uniqueKey: ["settlement_id"],
+  tags: ["silver", "operational", "daily"],
+  bigquery: {
+    partitionBy: "transaction_date",
+    clusterBy: ["merchant_id", "product_type", "settlement_status"],
+    labels: {
+      layer: "silver",
+      datacloud: "antigravity"
+    }
+  },
+  assertions: {
+    uniqueKey: ["settlement_id"],
+    nonNull: ["settlement_id", "transaction_id", "merchant_id", "settled_gross_amount", "settlement_date"],
+    rowConditions: [
+      "settled_gross_amount >= 0.01",
+      "transaction_date <= CURRENT_DATE()",
+      "settlement_date >= transaction_date"
+    ]
+  }
+}
+
+pre_operations {
+  DECLARE checkpoint_date DATE DEFAULT (
+    ${when(incremental(),
+      `SELECT COALESCE(DATE_SUB(MAX(transaction_date), INTERVAL 3 DAY), DATE '2000-01-01') FROM ${self()}`,
+      `SELECT DATE '2000-01-01'`
+    )}
+  );
+}
+
+SELECT
+  TRIM(settlement_id) AS settlement_id,
+  TRIM(transaction_id) AS transaction_id,
+  TRIM(UPPER(merchant_id)) AS merchant_id,
+  TRIM(UPPER(acquirer_id)) AS acquirer_id,
+  TRIM(UPPER(product_type)) AS product_type,
+  ROUND(CAST(settled_gross_amount AS NUMERIC), 2) AS settled_gross_amount,
+  ROUND(CAST(settled_mdr_fee AS NUMERIC), 2) AS settled_mdr_fee,
+  ROUND(CAST(settled_net_amount AS NUMERIC), 2) AS settled_net_amount,
+  settlement_date,
+  transaction_date,
+  DATE_DIFF(settlement_date, transaction_date, DAY) AS settlement_delay_days,
+  TRIM(UPPER(settlement_status)) AS settlement_status,
+  TRIM(merchant_bank_account) AS merchant_bank_account,
+  ingestion_date,
+  CURRENT_TIMESTAMP() AS processed_at
+FROM ${ref("bronze", "bank_settlement")}
+WHERE transaction_date >= checkpoint_date
+  AND settled_gross_amount >= 0.01
+  AND transaction_date <= CURRENT_DATE()
+QUALIFY ROW_NUMBER() OVER (
+  PARTITION BY TRIM(settlement_id)
+  ORDER BY settlement_date DESC
+) = 1

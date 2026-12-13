@@ -1,0 +1,92 @@
+name: CI — Quality, Security, Contracts, Warehouse & IaC
+
+on:
+  push:
+    branches: [main, "feat/**"]
+  pull_request:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  secret-scan:
+    name: Secret Scanning (Gitleaks)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Run Gitleaks
+        uses: gitleaks/gitleaks-action@v2
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+  python-lint-and-tests:
+    name: Python Lint (Ruff) & Unit Tests (Pytest)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v5
+        with:
+          python-version: "3.12"
+      - name: Sync dependencies
+        run: uv sync --python 3.12
+      - name: Ruff lint check
+        run: uv run ruff check .
+      - name: Pytest suite (generator, contracts, beam, validator, airflow DAGs)
+        run: >-
+          uv run pytest -q
+          data_generator/tests
+          contracts/tests
+          ingestion/beam_pipeline/tests
+          ingestion/validator_function/tests
+          orchestration/airflow_local/tests
+
+  sql-and-warehouse-validation:
+    name: SQL Lint (SQLFluff), Dataform Compile & dbt Parse
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v5
+        with:
+          python-version: "3.12"
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - name: Install Python deps
+        run: uv sync --python 3.12
+      - name: SQLFluff lint on dbt models
+        run: uv run sqlfluff lint warehouse/dbt_conciliacao/models/
+      - name: dbt parse (offline syntax & DAG check)
+        run: |
+          cd warehouse/dbt_conciliacao
+          uv run dbt parse --profiles-dir . --target dev
+      - name: Dataform CLI compile
+        run: |
+          npm install -g @dataform/cli@3.2.1
+          cd warehouse/dataform
+          dataform compile
+
+  terraform-and-dab-validation:
+    name: Terraform Validate & Databricks Bundle Validate
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: hashicorp/setup-terraform@v3
+        with:
+          terraform_version: "1.14.0"
+      - name: Terraform fmt & validate
+        run: |
+          cd infra/terraform
+          terraform fmt -check -recursive
+          terraform init -backend=false
+          terraform validate
+      - name: Validate Databricks Asset Bundle YAML syntax
+        run: |
+          python3 -c "
+          import yaml, pathlib
+          for p in pathlib.Path('processing/databricks_dab').rglob('*.yml'):
+              yaml.safe_load(p.read_text(encoding='utf-8'))
+              print('Valid YAML:', p)
+          "

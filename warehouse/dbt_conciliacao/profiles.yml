@@ -1,0 +1,13 @@
+dbt_conciliacao:
+  target: dev
+  outputs:
+    dev:
+      type: bigquery
+      method: oauth
+      project: fin-recon-leandro-dev
+      dataset: gold
+      location: us-central1
+      threads: 4
+      priority: interactive
+      job_execution_timeout_seconds: 300
+      job_retries: 1

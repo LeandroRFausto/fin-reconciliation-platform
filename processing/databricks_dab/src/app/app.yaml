@@ -1,0 +1,12 @@
+command:
+  - "streamlit"
+  - "run"
+  - "app.py"
+
+env:
+  - name: DATABRICKS_WAREHOUSE_ID
+    valueFrom: sql-warehouse
+  - name: TARGET_CATALOG
+    value: "conciliacao_catalog"
+  - name: TARGET_SCHEMA
+    value: "gold"

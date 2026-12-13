@@ -1,0 +1,72 @@
+{
+  "name": "Fin Reconciliation Contract-Driven Batch Ingestion",
+  "description": "Reads Parquet from GCS Raw, validates against a YAML Data Contract, writes valid rows to BigQuery Bronze and GCS Staging, routes invalid rows to GCS DLQ with rejection_reason, and persists run state in Firestore.",
+  "parameters": [
+    {
+      "name": "source_name",
+      "label": "Source Name",
+      "helpText": "Logical source name (gateway_events, bank_settlement, or erp_orders).",
+      "isOptional": false
+    },
+    {
+      "name": "input_path",
+      "label": "GCS Input Parquet Glob",
+      "helpText": "GCS Parquet glob pattern (e.g., gs://fin-recon-leandro-dev-raw/gateway_events/ingestion_date=2026-12-03/*.parquet).",
+      "isOptional": false
+    },
+    {
+      "name": "contract_path",
+      "label": "YAML Data Contract Path",
+      "helpText": "Local (/template/contracts/...) or GCS path (gs://...) to YAML contract.",
+      "isOptional": false
+    },
+    {
+      "name": "output_table",
+      "label": "BigQuery Bronze Table",
+      "helpText": "Target BigQuery table in PROJECT:DATASET.TABLE format.",
+      "isOptional": false
+    },
+    {
+      "name": "curated_output_prefix",
+      "label": "GCS Curated Output Prefix",
+      "helpText": "GCS prefix for curated Parquet files and BigQuery temp files.",
+      "isOptional": false
+    },
+    {
+      "name": "dlq_output_prefix",
+      "label": "GCS DLQ Output Prefix",
+      "helpText": "GCS prefix for rejected DLQ JSONL records.",
+      "isOptional": false
+    },
+    {
+      "name": "reference_date",
+      "label": "Reference Date",
+      "helpText": "Reference date (YYYY-MM-DD) for future-date contract validation.",
+      "isOptional": true
+    },
+    {
+      "name": "run_id",
+      "label": "Run ID",
+      "helpText": "Unique run identifier stored in Firestore.",
+      "isOptional": true
+    },
+    {
+      "name": "firestore_collection",
+      "label": "Firestore Collection",
+      "helpText": "Firestore collection for pipeline observability state.",
+      "isOptional": true
+    },
+    {
+      "name": "test_mode",
+      "label": "Test Mode",
+      "helpText": "String boolean ('True'/'False') for synthetic smoke test.",
+      "isOptional": true
+    },
+    {
+      "name": "sdk_container_image",
+      "label": "SDK Container Image",
+      "helpText": "Single-image Flex Template worker container image URI.",
+      "isOptional": false
+    }
+  ]
+}
