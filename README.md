@@ -65,7 +65,54 @@ Documentação arquitetural completa (ADRs, matriz IAM Privilégio Mínimo e Dua
 
 ---
 
-## 2. Resultados Reais Medidos (Laboratórios & Qualidade)
+## 2. Stack Tecnológica & Features Aplicadas (GCP, Databricks & Engenharia)
+
+### Google Cloud Platform (GCP)
+| Serviço GCP | Features & Recursos Aplicados no Projeto |
+| :--- | :--- |
+| **BigQuery** | Particionamento por data (`transaction_date`), clusterização multi-coluna, `MERGE` incremental com janela D-3, **CMEK**, **Data Catalog Policy Tags (LGPD/PCI)**, views mascaradas e auditoria FinOps via `region-us-central1.INFORMATION_SCHEMA.JOBS_BY_PROJECT`. |
+| **Dataform** | Repositório gerenciado GCP (`fin-recon-dataform`), SQLX declarativo (`${ref()}`), cargas incrementais, tabela de Quarentena, **7 assertions nativas** e disparo remoto via **REST API (`compilationResults` + `workflowInvocations` + polling OAuth2)**. |
+| **Dataflow (Apache Beam 2.78)** | **Single-Image Flex Templates** (Batch & Streaming), validação de contratos YAML em runtime, `FixedWindows(60s)` com deduplicação por `event_id`, `FILE_LOADS` para BigQuery, Streaming Engine + `drain` controlado e roteamento para DLQ. |
+| **Dataproc Serverless** | Batches PySpark efêmeros (zero cluster ocioso), AQE + `skewJoin`, `BroadcastHashJoin`, Salting 16× em 2 estágios, Predicate Pushdown, prevenção de *small files* (`coalesce` + `maxRecordsPerFile`) e Private Google Access. |
+| **Dataplex Universal Catalog** | **Business Glossary** como código (6 termos), **2 Custom Aspect Types** (`data-governance` e `reconciliation-audit` atualizado via REST PATCH), **Auto Data Quality (`100.0/100`) & Data Profile Scans on-demand**, contexto **Agent-Ready (MCP)** e teste controlado de Data Lineage. |
+| **Cloud Workflows & Eventarc** | Trigger `google.cloud.storage.object.v1.finalized` no GCS `raw`, invocação autenticada via **OIDC**, integração OAuth2 com Dataform REST API, *polling* com timeout, `switch`/`raise` explícitos e alerta via Webhook. |
+| **Cloud Run Functions (2nd Gen)** | Validador HTTP *serverless* protegido por **OIDC** (`--no-allow-unauthenticated`, bloqueando anônimos com HTTP 403) auditando Parquets no GCS contra contratos YAML. |
+| **Cloud Storage (GCS) & Pub/Sub** | 4 buckets (`raw` CMEK, `staging`, `dlq`, `artifacts`) com **UBLA**, bloqueio de acesso público (`enforced`) e Lifecycle (30d Nearline → 90d delete); tópico + assinatura Pub/Sub com **Dead-Letter Topic** nativo. |
+| **IAM, KMS, Secret Manager & Observability** | **5 Service Accounts** segregadas (**0 chaves JSON**), **Cloud KMS CMEK** (rotação 90d), **Secret Manager** (`alert-webhook-url`), **Firestore Native** (`reconciliation_runs`), **Cloud Logging** (Log-Based Metrics), **Cloud Monitoring** (Alert Policies), **Artifact Registry**, **Cloud Build** e **Billing Budget Alert**. |
+
+### Databricks (Free Edition)
+| Componente Databricks | Features & Recursos Aplicados no Projeto |
+| :--- | :--- |
+| **Unity Catalog** | Catálogo `conciliacao_catalog` (`bronze`, `silver`, `gold`), **Managed Volumes** (`landing_raw`), SQL UDFs de **Column Masking** (`mask_pii_doc`, `mask_card_pan`), view mascarada e privilégios mínimos para o Service Principal do App. |
+| **Lakeflow Spark Declarative Pipelines (SDP)** | Materialized Views declarativas em PySpark nativo (**0 Python UDF**), **Expectations** (`@dp.expect_all_or_drop` e `@dp.expect` para partida dobrada) e Liquid Clustering (`cluster_by`). |
+| **Databricks Asset Bundles (DABs) & Lakeflow Jobs** | Infraestrutura completa como código (`databricks.yml` + `resources/*.yml`), `bundle validate --strict` (0 avisos) e orquestração via Lakeflow Job. |
+| **Databricks Apps & Serverless SQL** | Aplicação interativa **Streamlit** conectada ao **Serverless SQL Warehouse** (`valueFrom: sql-warehouse`) para filtrar divergências por produto/merchant/status e exportar relatórios mascarados. |
+
+### Engenharia de Dados, Qualidade, Orquestração & CI/CD
+| Ferramenta | Papel no Projeto |
+| :--- | :--- |
+| **dbt-bigquery** | Camada `intermediate` (dedup PF/PJ, `LAG()` MDR), **Snapshot SCD Type 2** (`dim_taxas_mdr_snapshot`), Star Schema Gold, arrasto diário (MTD) + virada mensal, 31 testes (partida dobrada + paridade entre camadas) e `dbt docs`. |
+| **Apache Airflow (Docker Local)** | DAG multicloud (`fin_reconciliation_e2e_closing`) com fan-out paralelo, flag de virada mensal, retries exponenciais, SLA 60 min, callbacks Discord, testes `pytest` e **drill de backfill idempotente 2×** (custo cloud \$0). |
+| **Terraform, Polars/Pydantic & GitHub Actions** | 100% IaC (`terraform validate`), Data Contracts YAML vetorizados, **Gitleaks** (secret scan), `ruff`, `sqlfluff`, `pytest` (14 testes) e `uv` (Python 3.12). |
+
+---
+
+## 3. Evidência Real da Conciliação & Resultados dos Laboratórios
+
+### Resultado Real da Conciliação 3-Way (`gold.fct_transacoes_conciliadas` — BigQuery)
+Saída real consultada diretamente no BigQuery após o processamento completo de **5.085.000** eventos de entrada (`10.000` isolados na DLQ pré-Bronze + `75.000` webhooks duplicados isolados em `quarentena.quarentena_transacoes_invalidas` + **`5.000.000` transações únicas conciliadas na Gold**):
+
+| `status_conciliacao` | Transações | % | Valor Bruto (R\$) | Valor Líquido Liquidado (R\$) | Divergência (R\$) |
+| :--- | :---: | :---: | :---: | :---: | :---: |
+| `CONCILIADO` | `4.311.214` | `86,22%` | `R$ 5.420.826.672,03` | `R$ 5.303.832.878,81` | `R$ 0,00` |
+| `CONCILIADO_LIQUIDACAO_TARDIA` *(D+1..D+3)* | `588.491` | `11,77%` | `R$ 740.769.003,84` | `R$ 724.778.650,57` | `R$ 0,00` |
+| `DIVERGENCIA_VALOR` *(centavos MDR)* | `40.120` | `0,80%` | `R$ 50.387.470,32` | `R$ 49.268.955,62` | `R$ 31.106,02` |
+| `ORFAO_GATEWAY` | `35.111` | `0,70%` | `R$ 44.300.888,04` | `R$ 0,00` | `R$ 0,00` |
+| `CHARGEBACK_SEM_LIQUIDACAO` | `25.064` | `0,50%` | `R$ 31.567.271,14` | `R$ 0,00` | `R$ 0,00` |
+| **TOTAL GOLD (`0` duplicatas)** | **`5.000.000`** | **`100,00%`** | **`R$ 6.287.851.305,37`** | **`R$ 6.077.880.485,00`** | **`R$ 31.106,02`** |
+
+- **Taxa de Conciliação Efetiva:** **`97,99%`** (`4.899.705 / 5.000.000`, `SLO ≥ 97,0%`, `status: HEALTHY` gravado ao vivo no Dataplex Aspect `reconciliation-audit`).
+- **Provas de Integridade & Confiabilidade:** `dbt build` **`PASS=44 WARN=0 ERROR=0`** (partida dobrada `100%` + paridade entre camadas `100%`), Dataform **`7/7` assertions**, Dataplex Auto Data Quality **`100.0 / 100`** (5 dimensões em 250.473 linhas), Cloud Workflows **`91c6c590` `SUCCEEDED`** (Dataform REST API) + **`01cde874` `FAILED_CONTRACT`** (< 4s bloqueando *schema drift* com alerta Discord real) e **backfill idempotente 2×** mantendo exatamente `5.000.000` linhas e `0` duplicatas.
 
 ### Spark Tuning Lab — Data Skew (60%) & Small Files ([`docs/lab_spark_skew.md`](docs/lab_spark_skew.md))
 | Métrica (Dataproc Serverless — 5.075.000 transações) | Baseline | Optimized (AQE + Broadcast + Salting 16x + `coalesce`) | Ganho Real |
@@ -82,16 +129,13 @@ Documentação arquitetural completa (ADRs, matriz IAM Privilégio Mínimo e Dua
 | **Exp 1 (`SELECT *` + `FORMAT_DATE` vs. Partition Pruning + Clustering)** | `95.451 MiB` / `271 slot-ms` | `8.753 MiB` / `50 slot-ms` | **-90.8% bytes** / **-81.5% slots** |
 | **Exp 2 (3-Way Join BI vs. Mart Materializado `fct_fechamento_mensal_saldos`)** | `502.133 MiB` / `23.086 slot-ms` | `0.010 MiB` / `38 slot-ms` | **-99.998% bytes** / **-99.84% slots** |
 
-### Data Reliability, Governança & Segurança
-- **Taxa de Conciliação Financeira:** `97.99%` (`SLO ≥ 97.0%`, `status: HEALTHY` no Dataplex Aspect `reconciliation-audit`).
-- **Paridade Volumétrica & Contábil entre Camadas:** **100%** (`5.000.000 Gold + 75.000 Quarentena == 5.075.000 Bronze`; `ABS((gross - mdr) - settled_net) <= 0.01`).
-- **Dataplex Auto Data Quality (`dq-gold-reconciliation`):** **Score `100.0 / 100`** nas 5 dimensões (`COMPLETENESS`, `VALIDITY`, `CONSISTENCY`, `INTEGRITY`, `ACCURACY`) em 250.473 linhas amostradas.
-- **Testes Automatizados:** `44/44` verdes no `dbt build` (12 modelos, 1 snapshot SCD2, 31 testes), `7/7` assertions no Dataform, testes `pytest` (Gerador, Contratos, Beam `DirectRunner`, Cloud Run OIDC e Airflow DAGs).
-- **Segurança:** **5 Service Accounts** segregadas com **0 chaves JSON estáticas** (`USER_MANAGED = 0`), **Cloud KMS CMEK** (90 dias) em `raw`/`silver`/`gold`, **Policy Tags LGPD/PCI**, mascaramento no BigQuery e Unity Catalog, **Secret Manager** + **Gitleaks** no CI.
+### Segurança & Governança Validada
+- **IAM & Criptografia:** **5 Service Accounts** segregadas com **0 chaves JSON estáticas** (`USER_MANAGED = 0`), **Cloud KMS CMEK** (rotação 90d) em `raw`/`silver`/`gold`, 4 buckets com `UBLA=True` + bloqueio público forçado, **Secret Manager** + **Gitleaks** (`0 leaks`).
+- **LGPD/PCI:** **Policy Tags** aplicadas no BigQuery (`LGPD_PII_Document`, `PCI_Card_PAN`, `LGPD_Financial_Bank_Account`) + mascaramento dinâmico no BigQuery (`vw_transacoes_conciliadas_masked`) e no **Unity Catalog** (`vw_reconciliation_masked`).
 
 ---
 
-## 3. Estrutura do Repositório
+## 4. Estrutura do Repositório
 
 | Diretório | Responsabilidade |
 | :--- | :--- |
@@ -108,7 +152,7 @@ Documentação arquitetural completa (ADRs, matriz IAM Privilégio Mínimo e Dua
 
 ---
 
-## 4. Como Reproduzir Localmente
+## 5. Como Reproduzir Localmente
 
 ```bash
 # 1. Preparar ambiente Python 3.12 (uv)
@@ -140,7 +184,7 @@ make airflow-up
 
 ---
 
-## 5. Runbook & 4 RCAs Reais Documentados
+## 6. Runbook & 4 RCAs Reais Documentados
 - [`observability/slis_slos.md`](observability/slis_slos.md) — Metas formais de Freshness, Availability, Reconciliation Rate, DLQ e Layer Parity.
 - [`observability/runbooks/RUNBOOK.md`](observability/runbooks/RUNBOOK.md) — Protocolo de triagem em 5 minutos e remediação.
 - [`rca_01_schema_drift.md`](observability/runbooks/rca_01_schema_drift.md) — Schema drift bloqueado em < 4s pelo Eventarc + Cloud Workflows + OIDC Function + alerta Discord real.
