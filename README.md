@@ -114,6 +114,17 @@ Saída real consultada diretamente no BigQuery após o processamento completo de
 - **Taxa de Conciliação Efetiva:** **`97,99%`** (`4.899.705 / 5.000.000`, `SLO ≥ 97,0%`, `status: HEALTHY` gravado ao vivo no Dataplex Aspect `reconciliation-audit`).
 - **Provas de Integridade & Confiabilidade:** `dbt build` **`PASS=44 WARN=0 ERROR=0`** (partida dobrada `100%` + paridade entre camadas `100%`), Dataform **`7/7` assertions**, Dataplex Auto Data Quality **`100.0 / 100`** (5 dimensões em 250.473 linhas), Cloud Workflows **`91c6c590` `SUCCEEDED`** (Dataform REST API) + **`01cde874` `FAILED_CONTRACT`** (< 4s bloqueando *schema drift* com alerta Discord real) e **backfill idempotente 2×** mantendo exatamente `5.000.000` linhas e `0` duplicatas.
 
+### Evidências Visuais em Nuvem (Databricks & GCP)
+
+**1. Databricks App (Streamlit + Unity Catalog + Lakeflow SDP — 1,25M transações / mascaramento LGPD/PCI):**
+![Databricks App — Auditoria de Divergências Financeiras](docs/assets/databricks_app.png)
+
+**2. Dataplex Auto Data Quality (`dq-gold-reconciliation` — Overall Score `100%`, 6/6 regras aprovadas em 5 dimensões):**
+![Dataplex Auto Data Quality — Score 100%](docs/assets/dataplex_governance.png)
+
+**3. Cloud Workflows Event-Driven (`event-driven-reconciliation` — Eventarc CMEK → OIDC Validator → Dataform API `SUCCEEDED` → Firestore → Discord):**
+![Cloud Workflows — Execução Event-Driven e Saída de KPIs](docs/assets/workflows_discord.png)
+
 ### Spark Tuning Lab — Data Skew (60%) & Small Files ([`docs/lab_spark_skew.md`](docs/lab_spark_skew.md))
 | Métrica (Dataproc Serverless — 5.075.000 transações) | Baseline | Optimized (AQE + Broadcast + Salting 16x + `coalesce`) | Ganho Real |
 | :--- | :---: | :---: | :---: |
