@@ -56,6 +56,13 @@
       "rowConditionExpectation": {
         "sqlExpression": "status_conciliacao NOT IN ('CONCILIADO', 'CONCILIADO_LIQUIDACAO_TARDIA') OR ABS((gross_amount - mdr_fee_amount) - settled_net_amount) <= 0.01"
       }
+    },
+    {
+      "name": "global-5-status-accounting-balance",
+      "dimension": "ACCURACY",
+      "rowConditionExpectation": {
+        "sqlExpression": "ABS(COALESCE(expected_net_amount, NUMERIC '0') - (COALESCE(settled_net_amount, NUMERIC '0') + IF(status_conciliacao = 'CHARGEBACK_SEM_LIQUIDACAO', COALESCE(expected_net_amount, NUMERIC '0'), NUMERIC '0') + COALESCE(divergence_amount_brl, NUMERIC '0'))) <= NUMERIC '0.01'"
+      }
     }
   ]
 }

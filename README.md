@@ -114,18 +114,19 @@ Saída real consultada diretamente no BigQuery após o processamento completo de
 - **KPIs Acoplados de Saúde (sem mascarar perdas na DLQ):**
   - **Cobertura de Ingestão (Pré-Bronze):** **`99,80%`** aceitos (`5.075.000 / 5.085.000`) | **Taxa de DLQ Contratual:** **`0,1967%`** (`10.000` registros, SLO `< 0,5%`).
   - **Taxa de Conciliação na Gold:** **`97,99%`** (`4.899.705 / 5.000.000`), com **`R\$ 43.370.542,02`** em exposição/divergência *(base líquida, `SUM(ABS)`)* (`R\$ 31.106,02` de centavos MDR + `R\$ 43.339.436,00` de órfãos sem crédito bancário) e **`R\$ 30.885.806,65` líquidos (`R\$ 31.567.271,14` brutos)** em chargebacks estornados antes da liquidação.
-  - **Nota de Calibração de SLO:** o alvo `≥ 97,0%` no Dataplex Aspect (`reconciliation-audit`, exigindo **simultaneamente** conciliação `≥ 97%` **e** DLQ pré-Bronze + inválidos reais na Quarentena `< 0,5%` para `HEALTHY`) é calibrado para os ~2% de anomalias injetadas propositalmente no gerador sintético; em produção bancária/adquirente real, o SLO típico de conciliação automática (por volume e por R\$) é **`≥ 99,5%–99,9%`**.
-- **Provas de Integridade & Confiabilidade:** `dbt build` **`PASS=45 WARN=0 ERROR=0`** (partida dobrada linha a linha + **balanço contábil global linha a linha nos 5 status** `Expected Net == Settled + Chargeback + Divergence` + paridade entre camadas `100%`), Dataform **`7/7` assertions**, Dataplex Auto Data Quality **`100.0 / 100`** (5 dimensões em 250.473 linhas), Cloud Workflows **`e552a056` `SUCCEEDED`** (Dataform REST API, `divergence_brl: 43370542.02`) + **`01cde874` `FAILED_CONTRACT`** (< 4s bloqueando *schema drift* com alerta Discord real) e **backfill idempotente 2×** mantendo exatamente `5.000.000` linhas e `0` duplicatas.
+  - **Nota de Calibração de SLO & Faixas de Alerta:** o alvo `≥ 97,0%` no Dataplex Aspect (`reconciliation-audit`, exigindo **simultaneamente** conciliação `≥ 97%` **e** DLQ pré-Bronze + inválidos reais na Quarentena `< 0,5%` para `HEALTHY`) é calibrado para os ~2% de anomalias injetadas propositalmente no gerador sintético; em produção bancária/adquirente real, o SLO típico de conciliação automática (por volume e por R\$) é **`≥ 99,5%–99,9%`**. No Cloud Workflows, mantivemos uma faixa de **alerta preventivo no Discord acima de `2,0%` de exceções** (`divergence_rate_pct: 2,01%` → `WARNING_DIVERGENCE`), avisando o time operacional antes de atingir a quebra do SLO (`< 97,0%`).
+- **Provas de Integridade & Confiabilidade:** `dbt build` **`PASS=45 WARN=0 ERROR=0`** (partida dobrada linha a linha + **balanço contábil global linha a linha nos 5 status** `Expected Net == Settled + Chargeback + Divergence` + paridade entre camadas `100%`), Dataform **`7/7` assertions**, Dataplex Auto Data Quality **`100.0 / 100`** (`7/7` regras aprovadas em 5 dimensões sobre `250.431` linhas amostradas, incluindo `global-5-status-accounting-balance`), Cloud Workflows **`9f9f1463` `SUCCEEDED`** (Dataform REST API, `divergence_brl: 43370542.02`, `dlq_rate_pct: 0.1967`) + **`01cde874` `FAILED_CONTRACT`** (< 4s bloqueando *schema drift* com alerta Discord real) e **backfill idempotente 2×** mantendo exatamente `5.000.000` linhas e `0` duplicatas.
 
 ### Evidências Visuais em Nuvem (Databricks & GCP)
 
 **1. Databricks App (Streamlit + Unity Catalog + Lakeflow SDP — 1,25M transações / mascaramento LGPD/PCI):**
 ![Databricks App — Auditoria de Divergências Financeiras](docs/assets/databricks_app.png)
 
-**2. Dataplex Auto Data Quality (`dq-gold-reconciliation` — Overall Score `100%`, 6/6 regras aprovadas em 5 dimensões):**
+**2. Dataplex Auto Data Quality (`dq-gold-reconciliation` — Overall Score `100%`, `7/7` regras aprovadas em `250.431` linhas, incluindo `global-5-status-accounting-balance`):**
 ![Dataplex Auto Data Quality — Score 100%](docs/assets/dataplex_governance.png)
 
-**3. Cloud Workflows Event-Driven (`event-driven-reconciliation` — Eventarc CMEK → OIDC Validator → Dataform API `SUCCEEDED` → Firestore → Discord):**
+**3. Cloud Workflows Event-Driven (`event-driven-reconciliation`, execução `9f9f1463` — `dlq_rate_pct: 0.1967`, `divergence_brl: 43370542.02`):**
+> *Nota:* `status: WARNING_DIVERGENCE` é um alerta operacional preventivo no Discord para atuação nas exceções (`2,01% > 2,0%`), mesmo com o pipeline `HEALTHY` face aos SLOs sintéticos do Dataplex (`conciliação ≥ 97,0%` e `DLQ + inválidos < 0,5%`).
 ![Cloud Workflows — Execução Event-Driven e Saída de KPIs](docs/assets/workflows_discord.png)
 
 ### Spark Tuning Lab — Data Skew (60%) & Small Files ([`docs/lab_spark_skew.md`](docs/lab_spark_skew.md))
