@@ -7,8 +7,8 @@ RAW_BUCKET ?= gs://fin-recon-leandro-dev-raw
 help: ## Show available targets
 	@grep -E '^[a-zA-Z_-]+:.*?## .*$$' $(MAKEFILE_LIST) | awk 'BEGIN {FS = ":.*?## "}; {printf "  %-16s %s\n", $$1, $$2}'
 
-setup: ## Sync Python 3.12 environment with uv
-	uv sync --python 3.12
+setup: ## Sync Python 3.12 environment with uv (including dbt group)
+	uv sync --python 3.12 --group dbt
 
 lint: ## Run ruff and sqlfluff
 	uv run ruff check .

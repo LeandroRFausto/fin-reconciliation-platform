@@ -54,14 +54,14 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: "22"
-      - name: Install Python deps
-        run: uv sync --python 3.12
+      - name: Install Python deps (including dbt group)
+        run: uv sync --python 3.12 --group dbt
       - name: SQLFluff lint on dbt models
-        run: uv run sqlfluff lint warehouse/dbt_conciliacao/models/
+        run: uv run --no-sync sqlfluff lint warehouse/dbt_conciliacao/models/
       - name: dbt parse (offline syntax & DAG check)
         run: |
           cd warehouse/dbt_conciliacao
-          uv run dbt parse --profiles-dir . --target dev
+          uv run --no-sync dbt parse --profiles-dir . --target dev
       - name: Dataform CLI compile
         run: |
           npm install -g @dataform/cli@3.2.1
