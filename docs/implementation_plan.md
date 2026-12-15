@@ -1,5 +1,7 @@
 # Plano de Execução — Plataforma de Conciliação Financeira & Pagamentos (GCP + Databricks)
 
+> **Nota de Evolução Arquitetural (Pós-Fase 6 — ADR-001):** Este documento preserva o plano inicial de construção por fases. Na refatoração arquitetural final (ver [`docs/architecture.md`](architecture.md#adr-001--unificação-do-elt-no-bigquery-em-dbt-bigquery-sem-sobreposição-com-dataform)), a camada ELT no BigQuery foi **100% unificada em `dbt-bigquery`** (74 nós: 16 modelos Bronze → Silver/Quarentena → Gold + 1 snapshot SCD2 + 57 testes), eliminando a sobreposição operacional com Dataform e substituindo `sa-dataform-runner` por `sa-dbt-runner`.
+
 ## Objetivo do Projeto
 
 Projetar e construir uma plataforma de dados de nível Sênior voltada para **conciliação financeira e contábil de pagamentos em alta volumetria (5M a 10M de transações, ~400 MB em Parquet)**, exercitando na prática os plugins **Data Agent Kit (GCP)** e **Databricks** no Antigravity e cobrindo 100% dos pilares técnicos, regulatórios e operacionais esperados de um(a) **Engenheiro(a) de Dados Sênior em GCP**:

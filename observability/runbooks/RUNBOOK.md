@@ -54,16 +54,15 @@
 - **Referência:** [`rca_03_bq_full_table_scan.md`](rca_03_bq_full_table_scan.md)
 
 ### Cenário D — Duplicidade no MERGE / Chegada Tardia (Late-Arriving Data) & Backfill Idempotente
-- **Sintoma:** Falha de unicidade (`uniqueKey` no Dataform ou `unique` no dbt) ou divergência temporária por liquidação bancária chegando em D+2/D+3.
+- **Sintoma:** Falha de unicidade (`unique` no dbt) ou divergência temporária por liquidação bancária chegando em D+2/D+3.
 - **Diagnóstico:**
   - Consulte `quarentena.quarentena_transacoes_invalidas` agrupando por `rejection_reason`.
   - Verifique `assert_layer_parity_bronze_silver` e `assert_layer_volume_parity`.
 - **Ação (Backfill Idempotente):**
-  1. Garanta deduplicação determinística antes do `MERGE` (`QUALIFY ROW_NUMBER() OVER (PARTITION BY transaction_id ORDER BY event_timestamp DESC) = 1`).
-  2. Reexecute o pipeline para a janela afetada (lookback D-3):
+  1. Garanta deduplicação determinística antes do `MERGE` (`QUALIFY ROW_NUMBER() OVER (PARTITION BY transaction_id ORDER BY transaction_ts ASC, event_id ASC) = 1`).
+  2. Reexecute o pipeline unificado para a janela afetada (lookback D-3):
      ```bash
-     cd warehouse/dataform && dataform run
-     cd ../dbt_conciliacao && uv run dbt build --profiles-dir .
+     cd warehouse/dbt_conciliacao && uv run --no-sync dbt build --profiles-dir .
      ```
   3. Valide paridade 100% e **0 duplicatas** em `silver` e `gold`.
 - **Referência:** [`rca_04_merge_duplicate_late_arrival.md`](rca_04_merge_duplicate_late_arrival.md)

@@ -17,6 +17,18 @@ clean-targets:
 
 models:
   dbt_conciliacao:
+    staging:
+      +schema: silver
+      +materialized: incremental
+      +labels:
+        layer: silver
+        datacloud: antigravity
+    quarentena:
+      +schema: quarentena
+      +materialized: table
+      +labels:
+        layer: quarentena
+        datacloud: antigravity
     intermediate:
       +schema: silver
       +materialized: table

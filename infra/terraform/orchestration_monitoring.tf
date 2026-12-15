@@ -1,9 +1,9 @@
 # -----------------------------------------------------------------------------
-# Phase 6: Event-Driven Orchestration (Dataform Repo + Cloud Workflows + Eventarc)
+# Phase 6: Event-Driven Orchestration (Cloud Workflows + Eventarc)
 #          & Cloud Logging / Cloud Monitoring Observability Alerts
 # -----------------------------------------------------------------------------
 
-# 1. Additional least-privilege IAM for Eventarc, Workflows, and Dataform REST API
+# 1. Additional least-privilege IAM for Eventarc & Cloud Workflows
 resource "google_project_iam_member" "gcs_agent_pubsub_publisher" {
   project = var.project_id
   role    = "roles/pubsub.publisher"
@@ -46,46 +46,11 @@ resource "google_bigquery_dataset_iam_member" "workflows_quarentena_viewer" {
   member     = "serviceAccount:${google_service_account.platform_sas["workflows_orchestrator"].email}"
 }
 
-resource "google_service_account_iam_member" "workflows_act_as_dataform_runner" {
-  service_account_id = google_service_account.platform_sas["dataform_runner"].name
-  role               = "roles/iam.serviceAccountUser"
-  member             = "serviceAccount:${google_service_account.platform_sas["workflows_orchestrator"].email}"
-}
-
-resource "google_service_account_iam_member" "dataform_agent_token_creator" {
-  service_account_id = google_service_account.platform_sas["dataform_runner"].name
-  role               = "roles/iam.serviceAccountTokenCreator"
-  member             = "serviceAccount:service-${var.project_number}@gcp-sa-dataform.iam.gserviceaccount.com"
-}
-
-resource "google_service_account_iam_member" "dataform_agent_sa_user" {
-  service_account_id = google_service_account.platform_sas["dataform_runner"].name
-  role               = "roles/iam.serviceAccountUser"
-  member             = "serviceAccount:service-${var.project_number}@gcp-sa-dataform.iam.gserviceaccount.com"
-}
-
-# 2. GCP Dataform Repository (for OAuth2 REST API compilation & invocation by Cloud Workflows)
-resource "google_dataform_repository" "fin_recon" {
-  provider        = google-beta
-  project         = var.project_id
-  region          = var.region
-  name            = "fin-recon-dataform"
-  display_name    = "Fin Reconciliation Dataform ELT"
-  service_account = google_service_account.platform_sas["dataform_runner"].email
-  labels          = local.common_labels
-
-  depends_on = [
-    google_project_service.enabled_apis["dataform.googleapis.com"],
-    google_service_account_iam_member.dataform_agent_token_creator,
-    google_service_account_iam_member.dataform_agent_sa_user,
-  ]
-}
-
-# 3. Cloud Workflows (Event-Driven Reconciliation)
+# 2. Cloud Workflows (Event-Driven Ingestion Gate & Reliability Audit)
 resource "google_workflows_workflow" "event_driven_reconciliation" {
   name            = "event-driven-reconciliation"
   region          = var.region
-  description     = "Eventarc-triggered financial contract validation, Dataform REST API ELT, KPI audit and Discord alerts"
+  description     = "Eventarc-triggered financial contract validation, BigQuery KPI audit, Firestore state and Discord alerts"
   service_account = google_service_account.platform_sas["workflows_orchestrator"].email
   call_log_level  = "LOG_ERRORS_ONLY"
   labels          = local.common_labels
@@ -94,7 +59,6 @@ resource "google_workflows_workflow" "event_driven_reconciliation" {
   depends_on = [
     google_project_service.enabled_apis["workflows.googleapis.com"],
     google_project_service.enabled_apis["workflowexecutions.googleapis.com"],
-    google_dataform_repository.fin_recon,
   ]
 }
 
@@ -195,7 +159,7 @@ resource "google_monitoring_alert_policy" "workflow_error_alert" {
 
   documentation {
     mime_type = "text/markdown"
-    content   = "Cloud Workflow `event-driven-reconciliation` logged an ERROR. Check Workflow execution history, Dataform invocation logs, and `observability/runbooks/RUNBOOK.md`."
+    content   = "Cloud Workflow `event-driven-reconciliation` logged an ERROR. Check Workflow execution history, Cloud Run Validator / BigQuery KPI logs, and `observability/runbooks/RUNBOOK.md`."
   }
 
   alert_strategy {

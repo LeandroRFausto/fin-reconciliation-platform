@@ -12,7 +12,6 @@ locals {
     "cloudresourcemanager.googleapis.com",
     "datacatalog.googleapis.com",
     "dataflow.googleapis.com",
-    "dataform.googleapis.com",
     "dataplex.googleapis.com",
     "dataproc.googleapis.com",
     "eventarc.googleapis.com",

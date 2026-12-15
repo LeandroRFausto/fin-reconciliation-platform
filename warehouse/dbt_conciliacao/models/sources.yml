@@ -6,26 +6,12 @@ sources:
     schema: bronze
     tables:
       - name: gateway_events
-        description: Raw gateway payment events loaded by Dataflow Batch
+        description: Raw gateway payment events loaded by Dataflow Batch Flex Template
+      - name: bank_settlement
+        description: Raw bank settlement records loaded from GCS Raw (CMEK)
+      - name: erp_orders
+        description: Raw ERP order ledger loaded from GCS Raw (CMEK)
       - name: merchants_raw
         description: Raw PF/PJ merchant registry containing intentional duplicate records
       - name: taxas_mdr
         description: Historical acquirer MDR rate table with Nov/Dec 2026 rate revision
-
-  - name: silver
-    database: fin-recon-leandro-dev
-    schema: silver
-    tables:
-      - name: silver_gateway_events
-        description: Cleansed and deduplicated gateway events materialized by Dataform
-      - name: silver_bank_settlement
-        description: Cleansed bank settlement records materialized by Dataform
-      - name: silver_erp_orders
-        description: Cleansed ERP order ledger materialized by Dataform
-
-  - name: quarentena
-    database: fin-recon-leandro-dev
-    schema: quarentena
-    tables:
-      - name: quarentena_transacoes_invalidas
-        description: Quarantined duplicate webhooks and domain violations materialized by Dataform

@@ -99,9 +99,9 @@ resource "google_pubsub_subscription" "gateway_events_dlq_sub" {
 locals {
   bq_datasets = {
     bronze     = { cmek = false, desc = "Raw ingested financial transactions (Dataflow / Dataproc)" }
-    silver     = { cmek = true, desc = "Cleansed, deduplicated and reconciled operational layer (Dataform)" }
+    silver     = { cmek = true, desc = "Cleansed, deduplicated and reconciled operational layer (dbt-bigquery)" }
     gold       = { cmek = true, desc = "Dimensional Star Schema, SCD2 and monthly closing marts (dbt)" }
-    quarentena = { cmek = false, desc = "Quarantined invalid records with rejection_reason (Dataform / DLQ)" }
+    quarentena = { cmek = false, desc = "Quarantined invalid records with rejection_reason (dbt-bigquery / DLQ)" }
     finops     = { cmek = false, desc = "BigQuery FinOps views over INFORMATION_SCHEMA.JOBS" }
   }
 }

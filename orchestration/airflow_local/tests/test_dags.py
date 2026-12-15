@@ -126,8 +126,7 @@ def test_dag_has_expected_tasks_and_is_acyclic() -> None:
         "ingest_or_verify_bronze",
         "sync_gcs_to_databricks_volume",
         "trigger_databricks_lakeflow_job",
-        "run_dataform_silver_and_quarantine",
-        "run_dbt_gold_marts_and_tests",
+        "run_dbt_medallion_elt_and_tests",
         "update_dataplex_audit_and_firestore",
     }
     assert set(task_dict.keys()) == expected_tasks

@@ -44,29 +44,21 @@ jobs:
           orchestration/airflow_local/tests
 
   sql-and-warehouse-validation:
-    name: SQL Lint (SQLFluff), Dataform Compile & dbt Parse
+    name: SQL Lint (SQLFluff) & dbt Parse (Unified Medallion DAG)
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
       - uses: astral-sh/setup-uv@v5
         with:
           python-version: "3.12"
-      - uses: actions/setup-node@v4
-        with:
-          node-version: "22"
       - name: Install Python deps (including dbt group)
         run: uv sync --python 3.12 --group dbt
       - name: SQLFluff lint on dbt models
         run: uv run --no-sync sqlfluff lint warehouse/dbt_conciliacao/models/
-      - name: dbt parse (offline syntax & DAG check)
+      - name: dbt parse (offline syntax & full Bronze->Silver->Gold DAG check)
         run: |
           cd warehouse/dbt_conciliacao
           uv run --no-sync dbt parse --profiles-dir . --target dev
-      - name: Dataform CLI compile
-        run: |
-          npm install -g @dataform/cli@3.2.1
-          cd warehouse/dataform
-          dataform compile
 
   terraform-and-dab-validation:
     name: Terraform Validate & Databricks Bundle Validate

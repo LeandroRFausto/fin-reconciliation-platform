@@ -1,7 +1,0 @@
-config {
-  type: "declaration",
-  database: "fin-recon-leandro-dev",
-  schema: "bronze",
-  name: "bank_settlement",
-  description: "Raw acquirer/bank settlement records (D+1/D+2/D+3)"
-}

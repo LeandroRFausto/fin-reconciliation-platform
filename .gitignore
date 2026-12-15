@@ -37,12 +37,10 @@ data_local/
 *.csv
 !contracts/*.yaml
 
-# dbt & Dataform
+# dbt
 warehouse/dbt_conciliacao/target/
 warehouse/dbt_conciliacao/dbt_packages/
 warehouse/dbt_conciliacao/logs/
-warehouse/dataform/node_modules/
-.df-credentials.json
 
 # Airflow local
 orchestration/airflow_local/logs/

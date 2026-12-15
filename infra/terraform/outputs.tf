@@ -48,7 +48,6 @@ output "policy_tags" {
 
 output "orchestration" {
   value = {
-    dataform_repository = google_dataform_repository.fin_recon.id
     workflow_id         = google_workflows_workflow.event_driven_reconciliation.id
     eventarc_trigger_id = google_eventarc_trigger.gcs_raw_finalized.id
   }

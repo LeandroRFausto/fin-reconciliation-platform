@@ -26,7 +26,7 @@ WITH gw AS (
     transaction_ts,
     transaction_date,
     ingestion_date
-  FROM {{ source('silver', 'silver_gateway_events') }}
+  FROM {{ ref('silver_gateway_events') }}
 ),
 
 stl AS (
@@ -40,7 +40,7 @@ stl AS (
     settlement_delay_days,
     settlement_status,
     merchant_bank_account
-  FROM {{ source('silver', 'silver_bank_settlement') }}
+  FROM {{ ref('silver_bank_settlement') }}
 ),
 
 erp AS (
@@ -48,7 +48,7 @@ erp AS (
     order_id,
     expected_gross_amount,
     order_status
-  FROM {{ source('silver', 'silver_erp_orders') }}
+  FROM {{ ref('silver_erp_orders') }}
 ),
 
 mdr AS (

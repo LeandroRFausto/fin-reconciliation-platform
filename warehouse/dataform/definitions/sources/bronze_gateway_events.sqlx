@@ -1,7 +1,0 @@
-config {
-  type: "declaration",
-  database: "fin-recon-leandro-dev",
-  schema: "bronze",
-  name: "gateway_events",
-  description: "Raw gateway payment events ingested by Dataflow Flex Template (Batch)"
-}

@@ -1,18 +1,10 @@
-config {
-  type: "table",
-  schema: "quarentena",
-  name: "quarentena_transacoes_invalidas",
-  description: "Operational quarantine table isolating duplicate webhooks and domain-rule violations with explicit rejection_reason.",
-  tags: ["quarentena", "data-quality", "daily"],
-  bigquery: {
-    partitionBy: "ingestion_date",
-    clusterBy: ["rejection_reason", "merchant_id"],
-    labels: {
-      layer: "quarentena",
-      datacloud: "antigravity"
-    }
-  }
-}
+{{
+  config(
+    materialized='table',
+    partition_by={'field': 'ingestion_date', 'data_type': 'date'},
+    cluster_by=['rejection_reason', 'merchant_id']
+  )
+}}
 
 WITH ranked AS (
   SELECT
@@ -28,8 +20,9 @@ WITH ranked AS (
       PARTITION BY TRIM(transaction_id)
       ORDER BY TIMESTAMP(transaction_ts) ASC, TRIM(event_id) ASC
     ) AS rn
-  FROM ${ref("bronze", "gateway_events")}
+  FROM {{ source('bronze', 'gateway_events') }}
 )
+
 SELECT
   event_id,
   transaction_id,
@@ -50,6 +43,6 @@ SELECT
   CURRENT_TIMESTAMP() AS processed_at
 FROM ranked
 WHERE gross_amount < 0.01
-   OR transaction_date > CURRENT_DATE()
-   OR UPPER(TRIM(product_type)) NOT IN ('PIX', 'CREDITO_AVISTA', 'CREDITO_PARCELADO', 'DEBITO', 'BOLETO')
-   OR rn > 1
+  OR transaction_date > CURRENT_DATE()
+  OR UPPER(TRIM(product_type)) NOT IN ('PIX', 'CREDITO_AVISTA', 'CREDITO_PARCELADO', 'DEBITO', 'BOLETO')
+  OR rn > 1

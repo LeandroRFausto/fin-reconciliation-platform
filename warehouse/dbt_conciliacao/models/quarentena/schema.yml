@@ -1,0 +1,18 @@
+version: 2
+
+models:
+  - name: quarentena_transacoes_invalidas
+    description: Operational quarantine isolating duplicate webhooks and domain violations with rejection_reason.
+    columns:
+      - name: event_id
+        tests:
+          - not_null
+      - name: transaction_id
+        tests:
+          - not_null
+      - name: rejection_reason
+        tests:
+          - not_null
+      - name: processed_at
+        tests:
+          - not_null

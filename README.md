@@ -29,17 +29,17 @@ flowchart LR
 
   subgraph C3["3. Processamento Distribuído"]
     direction TB
-    DP["Dataproc Serverless<br/>(Spark Skew & Small Files Lab)"]
     DBX["Databricks Free Edition<br/>(Lakeflow SDP + DABs)"]
+    DP["Dataproc Serverless<br/>(Benchmark Spark Skew Lab)"]
   end
 
-  subgraph C4["4. Warehouse & Modelagem"]
+  subgraph C4["4. Warehouse & Modelagem (dbt)"]
     direction TB
     BRZ["BigQuery Bronze<br/>(6 tabelas)"]
-    DFM["Dataform SQLX<br/>(Silver D-3 MERGE + Quarentena)"]
-    DBT["dbt-bigquery<br/>(int_ + SCD2 + Gold Star Schema)"]
+    SLV["dbt Staging (Silver D-3 MERGE<br/>+ Quarentena)"]
+    GLD["dbt Intermediate + SCD2<br/>+ Gold Star Schema (57 testes)"]
     FIN["BQ FinOps Views<br/>(INFORMATION_SCHEMA)"]
-    BRZ --> DFM --> DBT --> FIN
+    BRZ --> SLV --> GLD --> FIN
   end
 
   subgraph C5["5. Governança & Segurança"]
@@ -52,7 +52,7 @@ flowchart LR
 
   subgraph C6["6. Orquestração, Consumo & SRE"]
     direction TB
-    WF["Eventarc + Cloud Workflows<br/>(OIDC + Dataform API + Discord)"]
+    WF["Eventarc + Cloud Workflows<br/>(OIDC Gate + KPIs + Discord)"]
     AF["Airflow Local (Docker)<br/>(E2E Multicloud + Backfill 2x)"]
     APP["Databricks Streamlit App<br/>(Análise de Divergências)"]
     OBS["Firestore + Cloud Monitoring<br/>+ Secret Manager + 4 RCAs"]
@@ -71,11 +71,10 @@ Documentação arquitetural completa (ADRs, matriz IAM Privilégio Mínimo e Dua
 | Serviço GCP | Features & Recursos Aplicados no Projeto |
 | :--- | :--- |
 | **BigQuery** | Particionamento por data (`transaction_date`), clusterização multi-coluna, `MERGE` incremental com janela D-3, **CMEK**, **Data Catalog Policy Tags (LGPD/PCI)**, views mascaradas e auditoria FinOps via `region-us-central1.INFORMATION_SCHEMA.JOBS_BY_PROJECT`. |
-| **Dataform** | Repositório gerenciado GCP (`fin-recon-dataform`), SQLX declarativo (`${ref()}`), cargas incrementais, tabela de Quarentena, **7 assertions nativas** e disparo remoto via **REST API (`compilationResults` + `workflowInvocations` + polling OAuth2)**. |
 | **Dataflow (Apache Beam 2.78)** | **Single-Image Flex Templates** (Batch & Streaming), validação de contratos YAML em runtime, `FixedWindows(60s)` com deduplicação por `event_id`, `FILE_LOADS` para BigQuery, Streaming Engine + `drain` controlado e roteamento para DLQ. |
-| **Dataproc Serverless** | Batches PySpark efêmeros (zero cluster ocioso), AQE + `skewJoin`, `BroadcastHashJoin`, Salting 16× em 2 estágios, Predicate Pushdown, prevenção de *small files* (`coalesce` + `maxRecordsPerFile`) e Private Google Access. |
+| **Dataproc Serverless** | Laboratório/benchmark PySpark efêmero (zero cluster ocioso): AQE + `skewJoin`, `BroadcastHashJoin`, Salting 16× em 2 estágios, Predicate Pushdown, prevenção de *small files* (`coalesce` + `maxRecordsPerFile`) e Private Google Access. |
 | **Dataplex Universal Catalog** | **Business Glossary** como código (6 termos), **2 Custom Aspect Types** (`data-governance` e `reconciliation-audit` atualizado via REST PATCH), **Auto Data Quality (`100.0/100`) & Data Profile Scans on-demand**, contexto **Agent-Ready (MCP)** e teste controlado de Data Lineage. |
-| **Cloud Workflows & Eventarc** | Trigger `google.cloud.storage.object.v1.finalized` no GCS `raw`, invocação autenticada via **OIDC**, integração OAuth2 com Dataform REST API, *polling* com timeout, `switch`/`raise` explícitos e alerta via Webhook. |
+| **Cloud Workflows & Eventarc** | Trigger `google.cloud.storage.object.v1.finalized` no GCS `raw`, invocação autenticada via **OIDC**, auditoria de KPIs no BigQuery/Firestore, `switch`/`raise` explícitos e alerta via Webhook. |
 | **Cloud Run Functions (2nd Gen)** | Validador HTTP *serverless* protegido por **OIDC** (`--no-allow-unauthenticated`, bloqueando anônimos com HTTP 403) auditando Parquets no GCS contra contratos YAML. |
 | **Cloud Storage (GCS) & Pub/Sub** | 4 buckets (`raw` CMEK, `staging`, `dlq`, `artifacts`) com **UBLA**, bloqueio de acesso público (`enforced`) e Lifecycle (30d Nearline → 90d delete); tópico + assinatura Pub/Sub com **Dead-Letter Topic** nativo. |
 | **IAM, KMS, Secret Manager & Observability** | **5 Service Accounts** segregadas (**0 chaves JSON**), **Cloud KMS CMEK** (rotação 90d), **Secret Manager** (`alert-webhook-url`), **Firestore Native** (`reconciliation_runs`), **Cloud Logging** (Log-Based Metrics), **Cloud Monitoring** (Alert Policies), **Artifact Registry**, **Cloud Build** e **Billing Budget Alert**. |
@@ -91,7 +90,7 @@ Documentação arquitetural completa (ADRs, matriz IAM Privilégio Mínimo e Dua
 ### Engenharia de Dados, Qualidade, Orquestração & CI/CD
 | Ferramenta | Papel no Projeto |
 | :--- | :--- |
-| **dbt-bigquery** | Camada `intermediate` (dedup PF/PJ, `LAG()` MDR), **Snapshot SCD Type 2** (`dim_taxas_mdr_snapshot`), Star Schema Gold, arrasto diário (MTD) + virada mensal, 32 testes (partida dobrada, balanço contábil global linha a linha + paridade entre camadas) e `dbt docs`. |
+| **dbt-bigquery** | **ELT unificado ponta a ponta no BigQuery (16 modelos, 1 snapshot, 57 testes):** `staging` (Silver `MERGE` D-3 + dedup webhooks), `quarentena`, `intermediate` (dedup PF/PJ, `LAG()` MDR), **Snapshot SCD Type 2** (`dim_taxas_mdr_snapshot`), Star Schema Gold, arrasto diário (MTD) + virada mensal, FinOps views, testes contábeis (partida dobrada + balanço global linha a linha + paridade) e `dbt docs`. |
 | **Apache Airflow (Docker Local)** | DAG multicloud (`fin_reconciliation_e2e_closing`) com fan-out paralelo, flag de virada mensal, retries exponenciais, SLA 60 min, callbacks Discord, testes `pytest` e **drill de backfill idempotente 2×** (custo cloud \$0). |
 | **Terraform, Polars/Pydantic & GitHub Actions** | 100% IaC (`terraform validate`), Data Contracts YAML vetorizados, **Gitleaks** (secret scan), `ruff`, `sqlfluff`, `pytest` (14 testes) e `uv` (Python 3.12). |
 
@@ -115,7 +114,7 @@ Saída real consultada diretamente no BigQuery após o processamento completo de
   - **Cobertura de Ingestão (Pré-Bronze):** **`99,80%`** aceitos (`5.075.000 / 5.085.000`) | **Taxa de DLQ Contratual:** **`0,1967%`** (`10.000` registros, SLO `< 0,5%`).
   - **Taxa de Conciliação na Gold:** **`97,99%`** (`4.899.705 / 5.000.000`), com **`R\$ 43.370.542,02`** em exposição/divergência *(base líquida, `SUM(ABS)`)* (`R\$ 31.106,02` de centavos MDR + `R\$ 43.339.436,00` de órfãos sem crédito bancário) e **`R\$ 30.885.806,65` líquidos (`R\$ 31.567.271,14` brutos)** em chargebacks estornados antes da liquidação.
   - **Nota de Calibração de SLO & Faixas de Alerta:** o alvo `≥ 97,0%` no Dataplex Aspect (`reconciliation-audit`, exigindo **simultaneamente** conciliação `≥ 97%` **e** DLQ pré-Bronze + inválidos reais na Quarentena `< 0,5%` para `HEALTHY`) é calibrado para os ~2% de anomalias injetadas propositalmente no gerador sintético; em produção bancária/adquirente real, o SLO típico de conciliação automática (por volume e por R\$) é **`≥ 99,5%–99,9%`**. No Cloud Workflows, mantivemos uma faixa de **alerta preventivo no Discord acima de `2,0%` de exceções** (`divergence_rate_pct: 2,01%` → `WARNING_DIVERGENCE`), avisando o time operacional antes de atingir a quebra do SLO (`< 97,0%`).
-- **Provas de Integridade & Confiabilidade:** `dbt build` **`PASS=45 WARN=0 ERROR=0`** (partida dobrada linha a linha + **balanço contábil global linha a linha nos 5 status** `Expected Net == Settled + Chargeback + Divergence` + paridade entre camadas `100%`), Dataform **`7/7` assertions**, Dataplex Auto Data Quality **`100.0 / 100`** (`7/7` regras aprovadas em 5 dimensões sobre `250.431` linhas amostradas, incluindo `global-5-status-accounting-balance`), Cloud Workflows **`9f9f1463` `SUCCEEDED`** (Dataform REST API, `divergence_brl: 43370542.02`, `dlq_rate_pct: 0.1967`) + **`01cde874` `FAILED_CONTRACT`** (< 4s bloqueando *schema drift* com alerta Discord real) e **backfill idempotente 2×** mantendo exatamente `5.000.000` linhas e `0` duplicatas.
+- **Provas de Integridade & Confiabilidade:** `dbt build` unificado **`PASS=74 WARN=0 ERROR=0`** (16 modelos Bronze → Silver/Quarentena → Gold + 1 snapshot SCD2 + **57 testes**: partida dobrada linha a linha, **balanço contábil global linha a linha nos 5 status** `Expected Net == Settled + Chargeback + Divergence` e paridade 100% entre camadas), Dataplex Auto Data Quality **`100.0 / 100`** (`7/7` regras aprovadas em 5 dimensões sobre `250.431` linhas amostradas, incluindo `global-5-status-accounting-balance`), Cloud Workflows **`1d493018` `SUCCEEDED`** (`divergence_brl: 43370542.02`, `dlq_rate_pct: 0.1967`) + **`01cde874` `FAILED_CONTRACT`** (< 4s bloqueando *schema drift* com alerta Discord real) e **backfill idempotente 2×** mantendo exatamente `5.000.000` linhas e `0` duplicatas.
 
 ### Evidências Visuais em Nuvem (Databricks & GCP)
 
@@ -154,14 +153,14 @@ Saída real consultada diretamente no BigQuery após o processamento completo de
 
 | Diretório | Responsabilidade |
 | :--- | :--- |
-| [`infra/terraform/`](infra/terraform/) | IaC completo: 5 SAs Least Privilege, CMEK KMS, Secret Manager, 4 Buckets GCS, Pub/Sub + DLQ, 5 Datasets BQ, Policy Tags, Dataform Repo, Cloud Workflows, Eventarc, Log Metrics, Alert Policies e Budget Alert (BRL) |
+| [`infra/terraform/`](infra/terraform/) | IaC completo: 5 SAs Least Privilege, CMEK KMS, Secret Manager, 4 Buckets GCS, Pub/Sub + DLQ, 5 Datasets BQ, Policy Tags, Cloud Workflows, Eventarc, Log Metrics, Alert Policies e Budget Alert (BRL) |
 | [`contracts/`](contracts/) | Data Contracts declarativos YAML (`gateway_events`, `bank_settlement`, `erp_orders`) + engine vetorizada Polars/Pydantic |
 | [`data_generator/`](data_generator/) | Gerador vetorizado de 5M transações (cross-month Nov→Dez, 60% skew, 5 modalidades, anomalias controladas) |
 | [`ingestion/`](ingestion/) | Apache Beam `2.78.0` Single-Image Flex Templates (Batch & Streaming + Pub/Sub DLQ + Firestore) e Cloud Run Function OIDC |
 | [`processing/`](processing/) | Databricks Asset Bundle (Unity Catalog, Lakeflow SDP, Job, Streamlit App) + Dataproc Serverless Spark Skew Lab |
-| [`warehouse/`](warehouse/) | **Dataform** (Bronze → Silver D-3 MERGE + Quarentena + 7 Assertions) e **dbt-bigquery** (`int_`, SCD2 MDR, Gold Star Schema, Arrasto Diário/Virada Mensal, FinOps Views) |
+| [`warehouse/`](warehouse/) | **`dbt-bigquery` unificado** (Silver D-3 MERGE + Quarentena + `int_` + SCD2 MDR + Gold Star Schema + Arrasto/Virada + FinOps Views + 57 testes) e Policy Tags LGPD/PCI |
 | [`governance/dataplex/`](governance/dataplex/) | Business Glossary (6 termos), 2 Custom Aspect Types (`data-governance`, `reconciliation-audit`), `update_audit_aspect.py` e Scans On-Demand |
-| [`orchestration/`](orchestration/) | Cloud Workflows + Eventarc (event-driven + Dataform REST API + Discord) e Airflow Local (Docker Compose + E2E DAG + Backfill Idempotente) |
+| [`orchestration/`](orchestration/) | Cloud Workflows + Eventarc (OIDC Gate + KPIs + Discord) e Airflow Local (Docker Compose + E2E DAG + Backfill Idempotente) |
 | [`observability/`](observability/) | SLIs/SLOs, Cloud Monitoring, [`RUNBOOK.md`](observability/runbooks/RUNBOOK.md) e **4 RCAs simulados na prática** (`rca_01` a `rca_04`) |
 | [`docs/`](docs/) | [`architecture.md`](docs/architecture.md), [`implementation_plan.md`](docs/implementation_plan.md), [`lab_spark_skew.md`](docs/lab_spark_skew.md), [`lab_bq_finops.md`](docs/lab_bq_finops.md) |
 
@@ -185,8 +184,7 @@ make validate-contracts
 # Antes: copie infra/terraform/terraform.tfvars.example -> infra/terraform/terraform.tfvars e preencha billing_account_id
 make tf-init && make tf-validate && make tf-apply
 
-# 5. Executar Dataform (Silver + Quarentena) e dbt (Gold Star Schema + SCD2 + Testes)
-make dataform-compile
+# 5. Executar ELT unificado no dbt (Silver D-3, Quarentena, SCD2, Gold Star Schema, FinOps & 57 testes)
 make dbt-build
 
 # 6. Atualizar auditoria viva no Dataplex e rodar drill de backfill idempotente 2x

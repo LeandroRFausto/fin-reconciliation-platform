@@ -1,0 +1,67 @@
+version: 2
+
+models:
+  - name: silver_gateway_events
+    description: Cleansed, deduplicated gateway payment events (incremental MERGE with D-3 lookback).
+    columns:
+      - name: transaction_id
+        tests:
+          - unique
+          - not_null
+      - name: event_id
+        tests:
+          - not_null
+      - name: merchant_id
+        tests:
+          - not_null
+      - name: gross_amount
+        tests:
+          - not_null
+      - name: transaction_date
+        tests:
+          - not_null
+      - name: product_type
+        tests:
+          - accepted_values:
+              arguments:
+                values: ["PIX", "CREDITO_AVISTA", "CREDITO_PARCELADO", "DEBITO", "BOLETO"]
+
+  - name: silver_bank_settlement
+    description: Cleansed, deduplicated bank settlement records (incremental MERGE with D-3 lookback).
+    columns:
+      - name: settlement_id
+        tests:
+          - unique
+          - not_null
+      - name: transaction_id
+        tests:
+          - not_null
+      - name: merchant_id
+        tests:
+          - not_null
+      - name: settled_gross_amount
+        tests:
+          - not_null
+      - name: settlement_date
+        tests:
+          - not_null
+
+  - name: silver_erp_orders
+    description: Cleansed, deduplicated ERP order ledger (incremental MERGE with D-3 lookback).
+    columns:
+      - name: order_id
+        tests:
+          - unique
+          - not_null
+      - name: transaction_id
+        tests:
+          - not_null
+      - name: merchant_id
+        tests:
+          - not_null
+      - name: expected_gross_amount
+        tests:
+          - not_null
+      - name: order_date
+        tests:
+          - not_null

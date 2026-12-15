@@ -194,19 +194,8 @@ def task_trigger_databricks_lakeflow(**context: Any) -> dict[str, Any]:
     return {"stage": "databricks_lakeflow_ok", "job_id": DATABRICKS_JOB_ID, **ctx}
 
 
-def task_run_dataform_silver(**context: Any) -> dict[str, Any]:
-    """Execute idempotent Dataform Bronze -> Silver + Quarentena + Parity Assertion."""
-    ctx = _resolve_closing_context(**context)
-    if os.environ.get("AIRFLOW_EXECUTE_LIVE_CLOUD", "false").lower() == "true":
-        out = _run_cmd(["dataform", "run"], cwd=os.path.join(PROJECT_ROOT, "warehouse/dataform"))
-        _log_structured("INFO", "DATAFORM_RUN_COMPLETED", output=out[:400], **ctx)
-    else:
-        _log_structured("INFO", "DATAFORM_DRY_CHECK", **ctx)
-    return {"stage": "dataform_silver_ok", **ctx}
-
-
-def task_run_dbt_gold(**context: Any) -> dict[str, Any]:
-    """Execute idempotent dbt build (int_, SCD2 snapshot, Gold Star Schema, accounting tests)."""
+def task_run_dbt_medallion_elt(**context: Any) -> dict[str, Any]:
+    """Execute unified idempotent dbt build (Bronze -> Silver/Quarentena -> Int -> SCD2 -> Gold)."""
     ctx = _resolve_closing_context(**context)
     if os.environ.get("AIRFLOW_EXECUTE_LIVE_CLOUD", "false").lower() == "true":
         out = _run_cmd(
@@ -216,7 +205,7 @@ def task_run_dbt_gold(**context: Any) -> dict[str, Any]:
         _log_structured("INFO", "DBT_BUILD_COMPLETED", output=out[-400:], **ctx)
     else:
         _log_structured("INFO", "DBT_DRY_CHECK", **ctx)
-    return {"stage": "dbt_gold_ok", **ctx}
+    return {"stage": "dbt_medallion_ok", **ctx}
 
 
 def task_update_dataplex_and_firestore(**context: Any) -> dict[str, Any]:
@@ -252,7 +241,7 @@ with DAG(
     dag_id="fin_reconciliation_e2e_closing",
     description=(
         "Multicloud Financial Reconciliation E2E (Daily Carry-Over D-1 + Monthly Closing): "
-        "Contracts -> Bronze -> Databricks -> Dataform Silver -> dbt Gold -> Dataplex Audit"
+        "Contracts -> Bronze -> Databricks || dbt (Silver/Quarentena -> Gold) -> Dataplex Audit"
     ),
     default_args=DEFAULT_ARGS,
     start_date=datetime(2026, 11, 1, tzinfo=UTC),
@@ -287,14 +276,9 @@ with DAG(
         python_callable=task_trigger_databricks_lakeflow,
     )
 
-    t_dataform = PythonOperator(
-        task_id="run_dataform_silver_and_quarantine",
-        python_callable=task_run_dataform_silver,
-    )
-
     t_dbt = PythonOperator(
-        task_id="run_dbt_gold_marts_and_tests",
-        python_callable=task_run_dbt_gold,
+        task_id="run_dbt_medallion_elt_and_tests",
+        python_callable=task_run_dbt_medallion_elt,
     )
 
     t_governance = PythonOperator(
@@ -302,8 +286,7 @@ with DAG(
         python_callable=task_update_dataplex_and_firestore,
     )
 
-    # Parallel fan-out after Bronze: Databricks Lakehouse track || GCP Dataform -> dbt track
-    t_contracts >> t_bronze >> [t_uc_bridge, t_dataform]
+    # Parallel fan-out after Bronze: Databricks Lakehouse track || GCP dbt Medallion track
+    t_contracts >> t_bronze >> [t_uc_bridge, t_dbt]
     t_uc_bridge >> t_databricks
-    t_dataform >> t_dbt
     [t_databricks, t_dbt] >> t_governance

@@ -28,20 +28,14 @@ validate-contracts: ## Validate generated Parquet datasets against YAML Data Con
 upload-raw: ## Upload generated Parquet partitions to CMEK-encrypted GCS raw bucket
 	CLOUDSDK_METRICS_ENVIRONMENT="$${CLOUDSDK_METRICS_ENVIRONMENT:+$${CLOUDSDK_METRICS_ENVIRONMENT} }datacloud.antigravity" gcloud storage cp -r data_local/gateway_events data_local/bank_settlement data_local/erp_orders data_local/merchants_raw data_local/taxas_mdr $(RAW_BUCKET)/
 
-dataform-compile: ## Compile Dataform SQLX project (Bronze -> Silver + Quarentena)
-	cd warehouse/dataform && dataform compile
-
-dbt-build: ## Run dbt build (intermediate, SCD2 snapshot, Gold marts, FinOps views, 32 tests)
-	cd warehouse/dbt_conciliacao && uv run dbt build --profiles-dir .
+dbt-build: ## Run unified dbt build (Silver D-3, Quarentena, Intermediate, SCD2, Gold, FinOps, 57 tests)
+	cd warehouse/dbt_conciliacao && uv run --no-sync dbt build --profiles-dir .
 
 apply-policy-tags: ## Apply BigQuery Data Catalog Policy Tags to Gold PII/PCI columns
 	uv run python warehouse/bigquery_security/apply_policy_tags.py
 
 dataplex-audit: ## Compute live Gold KPIs and update Dataplex reconciliation-audit Aspect
 	uv run python governance/dataplex/update_audit_aspect.py
-
-sync-dataform-gcp: ## Sync warehouse/dataform SQLX files to GCP Dataform workspace
-	uv run python orchestration/cloud_workflows/sync_dataform_workspace.py
 
 backfill-drill: ## Run 2x idempotent backfill drill proving 0 duplicates in Silver & Gold
 	uv run python orchestration/airflow_local/scripts/run_backfill_idempotency_drill.py

@@ -17,14 +17,14 @@ Foi simulada a chegada de um lote Parquet corrompido por *schema drift* do gatew
    - Emitiu log estruturado `severity=ERROR`, `jsonPayload.event="FAILED_CONTRACT"` (alimentando a métrica `fin_recon_contract_validation_failures` e a Alert Policy `6526424581981482258`);
    - Gravou o documento `wf_01cde874-c825-4ad8-a3c6-eefda80ed242` (`status: FAILED_DATA_CONTRACT_GATE`) no **Firestore**;
    - Leu o secret `alert-webhook-url` no **Secret Manager** e enviou **alerta crítico em tempo real no Discord**;
-   - Interrompeu o fluxo via `raise` (`code: FAILED_CONTRACT`) **antes** de compilar/invocar o Dataform, impedindo contaminação da Silver e Gold.
+   - Interrompeu o fluxo via `raise` (`code: FAILED_CONTRACT`) **antes** das camadas downstream, impedindo contaminação da Silver e Gold.
 
 ## 3. Causa Raiz
 Mudança de contrato (*breaking schema change*) no arquivo emitido pelo produtor do gateway sem versionamento prévio em `contracts/gateway_events.yaml`.
 
 ## 4. Remediação & Recuperação
 1. Remoção/quarentena do arquivo inválido no prefixo de chegada e notificação ao produtor com o payload estruturado `rejection_breakdown`.
-2. Reenvio de arquivo aderente ao contrato YAML, validado automaticamente pelo Eventarc + Cloud Workflows (`status: PASSED` → Dataform REST API `SUCCEEDED` → Firestore `SUCCEEDED`).
+2. Reenvio de arquivo aderente ao contrato YAML, validado automaticamente pelo Eventarc + Cloud Workflows (`status: PASSED` → KPIs BigQuery → Firestore `SUCCEEDED`).
 
 ## 5. Ações Preventivas
 - **Shift-Left Contracts:** Data Contracts YAML versionados no Git + validação automática no CI (`pytest contracts/tests`).

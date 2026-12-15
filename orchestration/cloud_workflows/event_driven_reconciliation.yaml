@@ -1,13 +1,12 @@
-# Event-Driven Financial Reconciliation Orchestrator (Cloud Workflows)
+# Event-Driven Financial Ingestion Gate & Reliability Audit (Cloud Workflows)
 # Triggered by Eventarc (google.cloud.storage.object.v1.finalized) on gs://fin-recon-leandro-dev-raw
 # Flow:
 #   1. Parse GCS event & filter valid contract prefixes (gateway_events, bank_settlement, erp_orders)
 #   2. Invoke OIDC-protected Cloud Run Function (validate-gcs-contract)
 #   3. Branch via switch: if schema drift / invalid_rate > 2% -> Firestore FAILED + Discord Alert + raise
-#   4. Compile & Invoke GCP Dataform workspace via REST API (OAuth2) with polling & timeout
-#   5. Query BigQuery Gold & Quarentena KPIs (reconciliation_rate, divergence_rate, dlq_rate)
-#   6. Persist run audit in Firestore (reconciliation_runs)
-#   7. Alert Discord via Secret Manager webhook if divergence > 2% or DLQ > 2%
+#   4. Read pre-Bronze ingestion DLQ from Firestore & query BigQuery Gold/Quarentena KPIs
+#   5. Persist audit record in Firestore (reconciliation_runs)
+#   6. Send preventive Discord alert via Secret Manager if divergence > 2% or DLQ >= 0.5%
 
 main:
   params: [event]
@@ -16,8 +15,6 @@ main:
         assign:
           - project_id: "fin-recon-leandro-dev"
           - region: "us-central1"
-          - dataform_repo: "fin-recon-dataform"
-          - dataform_workspace: "main-sync"
           - validator_url: "https://validate-gcs-contract-ne2nlwbfea-uc.a.run.app"
           - execution_id: '${sys.get_env("GOOGLE_CLOUD_WORKFLOW_EXECUTION_ID")}'
           - bucket: '${event.data.bucket}'
@@ -114,121 +111,6 @@ main:
                     message: '${"Contract gate blocked gs://" + bucket + "/" + object_name}'
                     verdict: '${verdict}'
 
-    - compile_dataform_workspace:
-        try:
-          call: http.post
-          args:
-            url: '${"https://dataform.googleapis.com/v1beta1/projects/" + project_id + "/locations/" + region + "/repositories/" + dataform_repo + "/compilationResults"}'
-            auth:
-              type: OAuth2
-            body:
-              workspace: '${"projects/" + project_id + "/locations/" + region + "/repositories/" + dataform_repo + "/workspaces/" + dataform_workspace}'
-              codeCompilationConfig:
-                defaultDatabase: '${project_id}'
-                defaultLocation: '${region}'
-          result: compile_resp
-        except:
-          as: e
-          steps:
-            - alert_compile_failure:
-                call: notify_and_record_failure
-                args:
-                  project_id: '${project_id}'
-                  execution_id: '${execution_id}'
-                  bucket: '${bucket}'
-                  object_name: '${object_name}'
-                  stage: "DATAFORM_COMPILE"
-                  reason: '${"Dataform compilation failed - " + json.encode_to_string(e)}'
-            - raise_compile_error:
-                raise: '${e}'
-
-    - invoke_dataform_workflow:
-        call: http.post
-        args:
-          url: '${"https://dataform.googleapis.com/v1beta1/projects/" + project_id + "/locations/" + region + "/repositories/" + dataform_repo + "/workflowInvocations"}'
-          auth:
-            type: OAuth2
-          body:
-            compilationResult: '${compile_resp.body.name}'
-            invocationConfig:
-              includedTargets:
-                - database: '${project_id}'
-                  schema: "silver"
-                  name: "silver_gateway_events"
-                - database: '${project_id}'
-                  schema: "quarentena"
-                  name: "quarentena_transacoes_invalidas"
-                - database: '${project_id}'
-                  schema: "quarentena"
-                  name: "assert_layer_parity_bronze_silver"
-              transitiveDependenciesIncluded: true
-              transitiveDependentsIncluded: false
-        result: invoke_resp
-
-    - init_polling:
-        assign:
-          - invocation_name: '${invoke_resp.body.name}'
-          - invocation_state: '${invoke_resp.body.state}'
-          - poll_count: 0
-          - max_polls: 36
-
-    - poll_dataform_loop:
-        switch:
-          - condition: '${invocation_state == "SUCCEEDED"}'
-            next: fetch_ingestion_dlq
-          - condition: '${invocation_state == "FAILED" or invocation_state == "CANCELLED" or invocation_state == "CANCELING"}'
-            steps:
-              - alert_dataform_failed:
-                  call: notify_and_record_failure
-                  args:
-                    project_id: '${project_id}'
-                    execution_id: '${execution_id}'
-                    bucket: '${bucket}'
-                    object_name: '${object_name}'
-                    stage: "DATAFORM_INVOCATION"
-                    reason: '${"Dataform invocation " + invocation_name + " ended with state " + invocation_state}'
-              - raise_dataform_failed:
-                  raise:
-                    code: "DATAFORM_FAILED"
-                    invocation: '${invocation_name}'
-                    state: '${invocation_state}'
-          - condition: '${poll_count >= max_polls}'
-            steps:
-              - alert_dataform_timeout:
-                  call: notify_and_record_failure
-                  args:
-                    project_id: '${project_id}'
-                    execution_id: '${execution_id}'
-                    bucket: '${bucket}'
-                    object_name: '${object_name}'
-                    stage: "DATAFORM_TIMEOUT"
-                    reason: '${"Dataform invocation timed out after " + string(poll_count * 5) + "s"}'
-              - raise_dataform_timeout:
-                  raise:
-                    code: "DATAFORM_TIMEOUT"
-                    invocation: '${invocation_name}'
-        next: wait_and_poll_dataform
-
-    - wait_and_poll_dataform:
-        call: sys.sleep
-        args:
-          seconds: 5
-        next: fetch_invocation_status
-
-    - fetch_invocation_status:
-        call: http.get
-        args:
-          url: '${"https://dataform.googleapis.com/v1beta1/" + invocation_name}'
-          auth:
-            type: OAuth2
-        result: poll_resp
-
-    - update_poll_state:
-        assign:
-          - invocation_state: '${poll_resp.body.state}'
-          - poll_count: '${poll_count + 1}'
-        next: poll_dataform_loop
-
     - fetch_ingestion_dlq:
         try:
           steps:
@@ -313,7 +195,7 @@ main:
           invalid_rows: '${invalid_rows}'
           reconciliation_rate_pct: '${reconciliation_rate_pct}'
           divergence_brl: '${divergence_brl}'
-          detail: '${"Dataform " + invocation_state + " | DLQ=" + string(dlq_rate_pct) + "%"}'
+          detail: '${"Contract PASSED | DLQ=" + string(dlq_rate_pct) + "% | Recon=" + string(reconciliation_rate_pct) + "%"}'
 
     - check_slo_alert:
         switch:
@@ -323,15 +205,13 @@ main:
                   call: send_discord_webhook
                   args:
                     project_id: '${project_id}'
-                    message: '${"⚠️ **[SLO WARNING — Fin Reconciliation]** Execution `" + execution_id + "` | File `gs://" + bucket + "/" + object_name + "` | Reconciliation **" + string(reconciliation_rate_pct) + "%** | Divergence **" + string(divergence_rate_pct) + "%** (R$ " + string(divergence_brl) + ") | DLQ " + string(dlq_rate_pct) + "%"}'
+                    message: '${"⚠️ **[PREVENTIVE WARNING — Fin Reconciliation]** Execution `" + execution_id + "` | File `gs://" + bucket + "/" + object_name + "` | Reconciliation **" + string(reconciliation_rate_pct) + "%** | Divergence **" + string(divergence_rate_pct) + "%** (R$ " + string(divergence_brl) + ") | DLQ " + string(dlq_rate_pct) + "%"}'
 
     - return_summary:
         return:
           execution_id: '${execution_id}'
           gcs_uri: '${"gs://" + bucket + "/" + object_name}'
           contract_status: '${verdict.status}'
-          dataform_invocation: '${invocation_name}'
-          dataform_state: '${invocation_state}'
           reconciliation_rate_pct: '${reconciliation_rate_pct}'
           divergence_rate_pct: '${divergence_rate_pct}'
           divergence_brl: '${divergence_brl}'

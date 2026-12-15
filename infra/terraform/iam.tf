@@ -13,15 +13,15 @@ locals {
       display_name = "Dataproc Serverless Runner SA (Least Privilege)"
       description  = "Runs PySpark Serverless Batch reconciliation & skew lab"
     }
-    dataform_runner = {
-      account_id   = "sa-dataform-runner"
-      display_name = "Dataform ELT Runner SA (Least Privilege)"
-      description  = "Executes Dataform Bronze -> Silver + Quarentena SQLX pipelines"
+    dbt_runner = {
+      account_id   = "sa-dbt-runner"
+      display_name = "dbt Medallion ELT Runner SA (Least Privilege)"
+      description  = "Executes unified dbt-bigquery Bronze -> Silver/Quarentena -> Gold & FinOps pipelines"
     }
     workflows_orchestrator = {
       account_id   = "sa-workflows-orchestrator"
       display_name = "Cloud Workflows Orchestrator SA (Least Privilege)"
-      description  = "Orchestrates Eventarc -> OIDC Validator -> Dataform API -> Alerts"
+      description  = "Orchestrates Eventarc -> OIDC Validator -> BigQuery KPI Audit -> Firestore & Alerts"
     }
     ingestion_validator = {
       account_id   = "sa-ingestion-validator"
@@ -151,40 +151,47 @@ resource "google_bigquery_dataset_iam_member" "dataproc_bq_bronze_editor" {
 }
 
 # -----------------------------------------------------------------------------
-# 3. sa-dataform-runner (BQ Bronze read, Silver & Quarentena write, Job User)
+# 3. sa-dbt-runner (BQ Bronze read, Silver/Quarentena/Gold/FinOps write, Job User)
 # -----------------------------------------------------------------------------
-resource "google_project_iam_member" "dataform_bq_job_user" {
+resource "google_project_iam_member" "dbt_bq_job_user" {
   project = var.project_id
   role    = "roles/bigquery.jobUser"
-  member  = "serviceAccount:${google_service_account.platform_sas["dataform_runner"].email}"
+  member  = "serviceAccount:${google_service_account.platform_sas["dbt_runner"].email}"
 }
 
-resource "google_bigquery_dataset_iam_member" "dataform_bronze_viewer" {
+resource "google_bigquery_dataset_iam_member" "dbt_bronze_viewer" {
   dataset_id = google_bigquery_dataset.layers["bronze"].dataset_id
   role       = "roles/bigquery.dataViewer"
-  member     = "serviceAccount:${google_service_account.platform_sas["dataform_runner"].email}"
+  member     = "serviceAccount:${google_service_account.platform_sas["dbt_runner"].email}"
 }
 
-resource "google_bigquery_dataset_iam_member" "dataform_silver_editor" {
+resource "google_bigquery_dataset_iam_member" "dbt_silver_editor" {
   dataset_id = google_bigquery_dataset.layers["silver"].dataset_id
   role       = "roles/bigquery.dataEditor"
-  member     = "serviceAccount:${google_service_account.platform_sas["dataform_runner"].email}"
+  member     = "serviceAccount:${google_service_account.platform_sas["dbt_runner"].email}"
 }
 
-resource "google_bigquery_dataset_iam_member" "dataform_quarentena_editor" {
+resource "google_bigquery_dataset_iam_member" "dbt_quarentena_editor" {
   dataset_id = google_bigquery_dataset.layers["quarentena"].dataset_id
   role       = "roles/bigquery.dataEditor"
-  member     = "serviceAccount:${google_service_account.platform_sas["dataform_runner"].email}"
+  member     = "serviceAccount:${google_service_account.platform_sas["dbt_runner"].email}"
+}
+
+resource "google_bigquery_dataset_iam_member" "dbt_gold_editor" {
+  dataset_id = google_bigquery_dataset.layers["gold"].dataset_id
+  role       = "roles/bigquery.dataEditor"
+  member     = "serviceAccount:${google_service_account.platform_sas["dbt_runner"].email}"
+}
+
+resource "google_bigquery_dataset_iam_member" "dbt_finops_editor" {
+  dataset_id = google_bigquery_dataset.layers["finops"].dataset_id
+  role       = "roles/bigquery.dataEditor"
+  member     = "serviceAccount:${google_service_account.platform_sas["dbt_runner"].email}"
 }
 
 # -----------------------------------------------------------------------------
-# 4. sa-workflows-orchestrator (Dataform API, Secret Webhook, Firestore, BQ)
+# 4. sa-workflows-orchestrator (OIDC Validator, Secret Webhook, Firestore, BQ)
 # -----------------------------------------------------------------------------
-resource "google_project_iam_member" "workflows_dataform_editor" {
-  project = var.project_id
-  role    = "roles/dataform.editor"
-  member  = "serviceAccount:${google_service_account.platform_sas["workflows_orchestrator"].email}"
-}
 
 resource "google_project_iam_member" "workflows_firestore_user" {
   project = var.project_id

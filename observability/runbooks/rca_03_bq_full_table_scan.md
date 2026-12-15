@@ -16,7 +16,7 @@ Auditoria na view `finops.vw_bq_jobs_cost_audit` (sobre `region-us-central1.INFO
 ## 3. Mitigação Implementada
 1. Refatoração das queries operacionais com **filtro nativo na coluna particionada** (`transaction_date = DATE '2026-12-03'`), **clusterização** em `(merchant_id, product_type, status_conciliacao)` e **projeção explícita** de colunas (`Job 1618a453-e4e5-4df2-a4db-f190590a38e4`).
 2. Direcionamento do consumo de BI/Looker/Databricks App para o mart materializado `gold.fct_fechamento_mensal_saldos` (`Job 31c20a5b-0c21-409f-9a39-045e1f187bae`).
-3. Adoção de cargas incrementais `MERGE` com janela D-3 no Dataform e dbt, eliminando reprocessamento integral (*full refresh*).
+3. Adoção de cargas incrementais `MERGE` com janela D-3 no dbt (`silver` e `gold`), eliminando reprocessamento integral (*full refresh*).
 
 ## 4. Resultados Medidos (Sem Cache)
 | Experimento | Antes | Depois | Redução Real |

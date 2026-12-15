@@ -1,4 +1,4 @@
-"""Idempotent 2x Backfill Drill (RCA-04) — Dataform Silver MERGE D-3 + dbt Gold MERGE.
+"""Idempotent 2x Backfill Drill (RCA-04) — Unified dbt Silver D-3 MERGE + Gold MERGE.
 
 Executes two consecutive incremental runs for the same reference closing date and proves:
 - 0 duplicate transaction_ids in silver.silver_gateway_events and gold.fct_transacoes_conciliadas
@@ -65,19 +65,7 @@ def snapshot_warehouse_state(client: bigquery.Client) -> dict:
 
 
 def run_incremental_cycle(cycle_num: int) -> None:
-    print(f"\n=== Backfill Cycle {cycle_num}: Dataform (Silver D-3 MERGE) ===")
-    r1 = subprocess.run(
-        ["dataform", "run"],
-        cwd=ROOT / "warehouse" / "dataform",
-        capture_output=True,
-        text=True,
-        check=False,
-    )
-    if r1.returncode != 0:
-        raise RuntimeError(f"Dataform cycle {cycle_num} failed:\n{r1.stdout}\n{r1.stderr}")
-    print(f"  [OK] Dataform cycle {cycle_num} succeeded.")
-
-    print(f"=== Backfill Cycle {cycle_num}: dbt build (Gold MERGE + SCD2 + 31 tests) ===")
+    print(f"\n=== Backfill Cycle {cycle_num}: unified dbt build (Silver + Quarentena + Gold) ===")
     r2 = subprocess.run(
         [str(ROOT / ".venv" / "bin" / "dbt"), "build", "--profiles-dir", "."],
         cwd=ROOT / "warehouse" / "dbt_conciliacao",
