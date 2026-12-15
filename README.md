@@ -124,7 +124,7 @@ Saída real consultada diretamente no BigQuery após o processamento completo de
 **2. Dataplex Auto Data Quality (`dq-gold-reconciliation` — Overall Score `100%`, `7/7` regras aprovadas em `250.431` linhas, incluindo `global-5-status-accounting-balance`):**
 ![Dataplex Auto Data Quality — Score 100%](docs/assets/dataplex_governance.png)
 
-**3. Cloud Workflows Event-Driven (`event-driven-reconciliation`, execução `9f9f1463` — `dlq_rate_pct: 0.1967`, `divergence_brl: 43370542.02`):**
+**3. Cloud Workflows Event-Driven (`event-driven-reconciliation`, execução `1d493018` — `dlq_rate_pct: 0.1967`, `divergence_brl: 43370542.02`):**
 > *Nota:* `status: WARNING_DIVERGENCE` é um alerta operacional preventivo no Discord para atuação nas exceções (`2,01% > 2,0%`), mesmo com o pipeline `HEALTHY` face aos SLOs sintéticos do Dataplex (`conciliação ≥ 97,0%` e `DLQ + inválidos < 0,5%`).
 ![Cloud Workflows — Execução Event-Driven e Saída de KPIs](docs/assets/workflows_discord.png)
 
