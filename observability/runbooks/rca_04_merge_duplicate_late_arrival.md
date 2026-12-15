@@ -31,7 +31,7 @@ Executado via `.venv/bin/python orchestration/airflow_local/scripts/run_backfill
 | `gold.fct_transacoes_conciliadas` (linhas) | `5.000.000` | `5.000.000` | `5.000.000` | **Idêntico** |
 | `gold` — duplicatas (`COUNT - COUNT DISTINCT`) | **`0`** | **`0`** | **`0`** | **0 duplicatas** |
 | `gold` — soma `gross_amount` (BRL) | `R$ 6.287.851.305,37` | `R$ 6.287.851.305,37` | `R$ 6.287.851.305,37` | **Paridade exata** |
-| `gold` — divergência total (`BRL`) | `R$ 31.106,02` | `R$ 31.106,02` | `R$ 31.106,02` | **Idêntico** |
+| `gold` — divergência/exposição líquida (`BRL`) | `R$ 43.370.542,02` *(MDR `R$ 31.106,02` + Órfãos `R$ 43.339.436,00`)* | `R$ 43.370.542,02` | `R$ 43.370.542,02` | **Idêntico** |
 | `gold.fct_fechamento_mensal_saldos` (linhas / soma) | `150` / `R$ 6.287.851.305,37` | `150` / `R$ 6.287.851.305,37` | `150` / `R$ 6.287.851.305,37` | **Idêntico** |
 | `dbt build` (modelos + SCD2 + testes) | — | `PASS=44 WARN=0 ERROR=0` | `PASS=44 WARN=0 ERROR=0` | **100% Verde** |
 

@@ -25,7 +25,7 @@ logger = logging.getLogger("fin_reconciliation.airflow")
 PROJECT_ID = os.environ.get("GCP_PROJECT_ID", "fin-recon-leandro-dev")
 REGION = os.environ.get("GCP_REGION", "us-central1")
 PROJECT_ROOT = os.environ.get("FIN_RECON_ROOT", "/opt/project")
-DATABRICKS_JOB_ID = os.environ.get("DATABRICKS_RECON_JOB_ID", "508055173307942")
+DATABRICKS_JOB_ID = os.environ.get("DATABRICKS_RECON_JOB_ID", "144904137192120")
 DATABRICKS_PROFILE = os.environ.get("DATABRICKS_PROFILE", "free-edition")
 
 

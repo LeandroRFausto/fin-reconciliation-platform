@@ -100,19 +100,22 @@ Documentação arquitetural completa (ADRs, matriz IAM Privilégio Mínimo e Dua
 ## 3. Evidência Real da Conciliação & Resultados dos Laboratórios
 
 ### Resultado Real da Conciliação 3-Way (`gold.fct_transacoes_conciliadas` — BigQuery)
-Saída real consultada diretamente no BigQuery após o processamento completo de **5.085.000** eventos de entrada (`10.000` isolados na DLQ pré-Bronze + `75.000` webhooks duplicados isolados em `quarentena.quarentena_transacoes_invalidas` + **`5.000.000` transações únicas conciliadas na Gold**):
+Saída real consultada diretamente no BigQuery após o processamento completo de **5.085.000** eventos de entrada (`10.000` isolados na DLQ pré-Bronze por quebra de contrato + `75.000` webhooks duplicados isolados em `quarentena.quarentena_transacoes_invalidas` + **`5.000.000` transações únicas processadas e classificadas na Gold: `4.899.705` conciliadas + `100.295` exceções isoladas**):
 
-| `status_conciliacao` | Transações | % | Valor Bruto (R\$) | Valor Líquido Liquidado (R\$) | Divergência (R\$) |
-| :--- | :---: | :---: | :---: | :---: | :---: |
-| `CONCILIADO` | `4.311.214` | `86,22%` | `R$ 5.420.826.672,03` | `R$ 5.303.832.878,81` | `R$ 0,00` |
-| `CONCILIADO_LIQUIDACAO_TARDIA` *(D+1..D+3)* | `588.491` | `11,77%` | `R$ 740.769.003,84` | `R$ 724.778.650,57` | `R$ 0,00` |
-| `DIVERGENCIA_VALOR` *(centavos MDR)* | `40.120` | `0,80%` | `R$ 50.387.470,32` | `R$ 49.268.955,62` | `R$ 31.106,02` |
-| `ORFAO_GATEWAY` | `35.111` | `0,70%` | `R$ 44.300.888,04` | `R$ 0,00` | `R$ 0,00` |
-| `CHARGEBACK_SEM_LIQUIDACAO` | `25.064` | `0,50%` | `R$ 31.567.271,14` | `R$ 0,00` | `R$ 0,00` |
-| **TOTAL GOLD (`0` duplicatas)** | **`5.000.000`** | **`100,00%`** | **`R$ 6.287.851.305,37`** | **`R$ 6.077.880.485,00`** | **`R$ 31.106,02`** |
+| `status_conciliacao` | Transações | % | Valor Bruto (R\$) | Líquido Esperado (R\$) | Líquido Liquidado (R\$) | Exposição / Divergência Abs. (`SUM(ABS)`) |
+| :--- | :---: | :---: | :---: | :---: | :---: | :---: |
+| `CONCILIADO` | `4.311.214` | `86,22%` | `R$ 5.420.826.672,03` | `R$ 5.303.832.878,81` | `R$ 5.303.832.878,81` | `R$ 0,00` |
+| `CONCILIADO_LIQUIDACAO_TARDIA` *(D+1..D+3)* | `588.491` | `11,77%` | `R$ 740.769.003,84` | `R$ 724.778.650,57` | `R$ 724.778.650,57` | `R$ 0,00` |
+| `DIVERGENCIA_VALOR` *(centavos MDR)* | `40.120` | `0,80%` | `R$ 50.387.470,32` | `R$ 49.300.061,64` | `R$ 49.268.955,62` | `R$ 31.106,02` |
+| `ORFAO_GATEWAY` *(sem crédito bancário)* | `35.111` | `0,70%` | `R$ 44.300.888,04` | `R$ 43.339.436,00` | `R$ 0,00` | `R$ 43.339.436,00` |
+| `CHARGEBACK_SEM_LIQUIDACAO` *(estorno pré-liquidação)* | `25.064` | `0,50%` | `R$ 31.567.271,14` | `R$ 30.885.806,65` *(estornado)* | `R$ 0,00` | `R$ 0,00` *(estorno)* |
+| **TOTAL GOLD (`0` duplicatas)** | **`5.000.000`** | **`100,00%`** | **`R$ 6.287.851.305,37`** | **`R$ 6.152.136.833,67`** | **`R$ 6.077.880.485,00`** | **`R$ 43.370.542,02`** |
 
-- **Taxa de Conciliação Efetiva:** **`97,99%`** (`4.899.705 / 5.000.000`, `SLO ≥ 97,0%`, `status: HEALTHY` gravado ao vivo no Dataplex Aspect `reconciliation-audit`).
-- **Provas de Integridade & Confiabilidade:** `dbt build` **`PASS=44 WARN=0 ERROR=0`** (partida dobrada `100%` + paridade entre camadas `100%`), Dataform **`7/7` assertions**, Dataplex Auto Data Quality **`100.0 / 100`** (5 dimensões em 250.473 linhas), Cloud Workflows **`91c6c590` `SUCCEEDED`** (Dataform REST API) + **`01cde874` `FAILED_CONTRACT`** (< 4s bloqueando *schema drift* com alerta Discord real) e **backfill idempotente 2×** mantendo exatamente `5.000.000` linhas e `0` duplicatas.
+- **KPIs Acoplados de Saúde (sem mascarar perdas na DLQ):**
+  - **Cobertura de Ingestão (Pré-Bronze):** **`99,80%`** aceitos (`5.075.000 / 5.085.000`) | **Taxa de DLQ Contratual:** **`0,1967%`** (`10.000` registros, SLO `< 0,5%`).
+  - **Taxa de Conciliação na Gold:** **`97,99%`** (`4.899.705 / 5.000.000`), com **`R\$ 43.370.542,02`** em exposição/divergência líquida (`R\$ 31.106,02` de centavos MDR + `R\$ 43.339.436,00` de órfãos sem crédito bancário) e `R\$ 31.567.271,14` brutos em chargebacks estornados antes da liquidação.
+  - **Nota de Calibração de SLO:** o alvo `≥ 97,0%` no Dataplex Aspect (`reconciliation-audit`, exigindo **simultaneamente** conciliação `≥ 97%` **e** DLQ pré-Bronze `< 0,5%` para `HEALTHY`) é calibrado para os ~2% de anomalias injetadas propositalmente no gerador sintético; em produção bancária/adquirente real, o SLO típico de conciliação automática é **`≥ 99,5%–99,9%`**.
+- **Provas de Integridade & Confiabilidade:** `dbt build` **`PASS=45 WARN=0 ERROR=0`** (partida dobrada linha a linha + **balanço contábil global linha a linha nos 5 status** `Expected Net == Settled + Chargeback + Divergence` + paridade entre camadas `100%`), Dataform **`7/7` assertions**, Dataplex Auto Data Quality **`100.0 / 100`** (5 dimensões em 250.473 linhas), Cloud Workflows **`e552a056` `SUCCEEDED`** (Dataform REST API, `divergence_brl: 43370542.02`) + **`01cde874` `FAILED_CONTRACT`** (< 4s bloqueando *schema drift* com alerta Discord real) e **backfill idempotente 2×** mantendo exatamente `5.000.000` linhas e `0` duplicatas.
 
 ### Evidências Visuais em Nuvem (Databricks & GCP)
 

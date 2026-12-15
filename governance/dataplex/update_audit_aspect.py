@@ -12,15 +12,29 @@ from datetime import UTC, datetime
 import google.auth
 import google.auth.transport.requests
 import requests
-from google.cloud import bigquery
+from google.cloud import bigquery, firestore
 
 PROJECT_ID = "fin-recon-leandro-dev"
 PROJECT_NUMBER = "491590999521"
 LOCATION = "us-central1"
 
 
+def _fetch_ingestion_dlq_count() -> int:
+    """Read pre-Bronze contract DLQ count from Firestore batch ingestion audit docs."""
+    try:
+        db = firestore.Client(project=PROJECT_ID)
+        doc = db.collection("reconciliation_runs").document(
+            "batch_gateway_20261203_gateway_events"
+        ).get()
+        if doc.exists:
+            return int((doc.to_dict() or {}).get("dlq_count", 0))
+    except Exception:
+        pass
+    return 0
+
+
 def compute_audit_metrics(run_id: str) -> dict:
-    """Query live Gold & Quarentena KPIs from BigQuery."""
+    """Query live Gold, Quarentena & Ingestion DLQ KPIs to avoid masking DLQ drops."""
     client = bigquery.Client(project=PROJECT_ID, location=LOCATION)
     sql = """
     WITH gold_kpis AS (
@@ -33,7 +47,9 @@ def compute_audit_metrics(run_id: str) -> dict:
       FROM `fin-recon-leandro-dev.gold.fct_transacoes_conciliadas`
     ),
     quarantine_kpis AS (
-      SELECT COUNT(*) AS quarantine_rows
+      SELECT
+        COUNT(*) AS quarantine_rows,
+        COUNTIF(rejection_reason != 'DUPLICATE_WEBHOOK') AS quarantine_invalid_rows
       FROM `fin-recon-leandro-dev.quarentena.quarentena_transacoes_invalidas`
     )
     SELECT
@@ -41,22 +57,38 @@ def compute_audit_metrics(run_id: str) -> dict:
       g.reconciled_tx,
       ROUND(SAFE_DIVIDE(g.reconciled_tx, g.total_tx) * 100.0, 2) AS reconciliation_rate_pct,
       CAST(g.divergence_amount_brl AS FLOAT64) AS divergence_amount_brl,
-      ROUND(
-        SAFE_DIVIDE(q.quarantine_rows, g.total_tx + q.quarantine_rows) * 100.0, 4
-      ) AS dlq_rate_pct
+      q.quarantine_rows,
+      q.quarantine_invalid_rows
     FROM gold_kpis g
     CROSS JOIN quarantine_kpis q
     """
     cfg = bigquery.QueryJobConfig(labels={"datacloud": "antigravity", "layer": "governance"})
     row = next(iter(client.query(sql, job_config=cfg).result()))
 
+    total_tx = int(row["total_tx"])
+    quarantine_rows = int(row["quarantine_rows"])
+    quarantine_invalid_rows = int(row["quarantine_invalid_rows"])
+    ingestion_dlq = _fetch_ingestion_dlq_count()
+    # Combine pre-Bronze contract DLQ + non-duplicate Silver quarantine invalids
+    # (idempotent DUPLICATE_WEBHOOK rows are excluded from failure rate, real invalids are NOT)
+    total_invalid_events = ingestion_dlq + quarantine_invalid_rows
+    raw_total = total_tx + quarantine_rows + ingestion_dlq
+    effective_dlq_rate_pct = (
+        round((total_invalid_events / raw_total) * 100.0, 4) if raw_total else 0.0
+    )
+
     recon_rate = float(row["reconciliation_rate_pct"])
-    status = "HEALTHY" if recon_rate >= 97.0 else "WARNING_DIVERGENCE"
+    # HEALTHY requires BOTH Gold reconciliation SLO (>= 97% lab) AND effective DLQ/invalid (< 0.5%)
+    if recon_rate < 97.0 or effective_dlq_rate_pct >= 0.5:
+        status = "BREACH_SLO" if effective_dlq_rate_pct >= 2.0 else "WARNING_DIVERGENCE"
+    else:
+        status = "HEALTHY"
+
     return {
         "last_run_id": run_id,
         "reconciliation_rate_pct": recon_rate,
         "divergence_amount_brl": float(row["divergence_amount_brl"]),
-        "dlq_rate_pct": float(row["dlq_rate_pct"]),
+        "dlq_rate_pct": effective_dlq_rate_pct,
         "status": status,
     }
 

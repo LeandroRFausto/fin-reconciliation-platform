@@ -86,16 +86,24 @@ def gold_reconciliation_ledger():
         erp_sel, on="transaction_id", how="left"
     )
 
-    divergence_brl = F.round(
-        F.coalesce(F.col("gw.net_amount") - F.col("stl.settled_net_amount"), F.lit(0.0)), 2
+    is_chargeback_unsettled = (F.col("gw.gateway_status") == "CHARGEBACK") & F.col(
+        "stl.settlement_id"
+    ).isNull()
+    is_gateway_orphan = F.col("stl.settlement_id").isNull() & (~is_chargeback_unsettled)
+
+    # Defensive two-sided COALESCE: handles ORFAO_GATEWAY (+net), future ORFAO_BANCO (-settled),
+    # and signed DIVERGENCIA_VALOR without silent NULL masking
+    divergence_brl = F.when(is_chargeback_unsettled, F.lit(0.0)).otherwise(
+        F.round(
+            F.coalesce(F.col("gw.net_amount"), F.lit(0.0))
+            - F.coalesce(F.col("stl.settled_net_amount"), F.lit(0.0)),
+            2,
+        )
     )
 
     status_expr = (
-        F.when(
-            (F.col("gw.gateway_status") == "CHARGEBACK") & F.col("stl.settlement_id").isNull(),
-            F.lit("CHARGEBACK_SEM_LIQUIDACAO"),
-        )
-        .when(F.col("stl.settlement_id").isNull(), F.lit("ORFAO_GATEWAY"))
+        F.when(is_chargeback_unsettled, F.lit("CHARGEBACK_SEM_LIQUIDACAO"))
+        .when(is_gateway_orphan, F.lit("ORFAO_GATEWAY"))
         .when(F.abs(divergence_brl) > 0.01, F.lit("DIVERGENCIA_VALOR"))
         .when(
             F.col("stl.settlement_date") > F.col("gw.transaction_date"),

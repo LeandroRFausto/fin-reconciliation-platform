@@ -103,7 +103,17 @@ enriched AS (
     gw.customer_document_hash,
     gw.card_pan_masked,
     COALESCE(stl.merchant_bank_account, merch.registered_bank_account) AS merchant_bank_account,
-    ROUND(COALESCE(gw.net_amount - stl.settled_net_amount, NUMERIC '0'), 2) AS divergence_amount_brl,
+    CASE
+      -- Chargeback estornado antes da liquidacao: sem expectativa de repasse bancario
+      WHEN gw.gateway_status = 'CHARGEBACK' AND stl.settlement_id IS NULL
+        THEN NUMERIC '0'
+      -- Formula defensiva (COALESCE nos dois lados): cobre ORFAO_GATEWAY (+net),
+      -- futuro ORFAO_BANCO (-settled) e DIVERGENCIA_VALOR com sinal preservado
+      ELSE ROUND(
+        COALESCE(gw.net_amount, NUMERIC '0') - COALESCE(stl.settled_net_amount, NUMERIC '0'),
+        2
+      )
+    END AS divergence_amount_brl,
     LAG(gw.mdr_rate_applied) OVER (
       PARTITION BY gw.merchant_id, gw.product_type
       ORDER BY gw.transaction_ts
