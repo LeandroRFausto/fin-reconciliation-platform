@@ -31,7 +31,7 @@ upload-raw: ## Upload generated Parquet partitions to CMEK-encrypted GCS raw buc
 dataform-compile: ## Compile Dataform SQLX project (Bronze -> Silver + Quarentena)
 	cd warehouse/dataform && dataform compile
 
-dbt-build: ## Run dbt build (intermediate, SCD2 snapshot, Gold marts, FinOps views, 31 tests)
+dbt-build: ## Run dbt build (intermediate, SCD2 snapshot, Gold marts, FinOps views, 32 tests)
 	cd warehouse/dbt_conciliacao && uv run dbt build --profiles-dir .
 
 apply-policy-tags: ## Apply BigQuery Data Catalog Policy Tags to Gold PII/PCI columns

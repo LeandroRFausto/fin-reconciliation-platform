@@ -91,7 +91,7 @@ Documentação arquitetural completa (ADRs, matriz IAM Privilégio Mínimo e Dua
 ### Engenharia de Dados, Qualidade, Orquestração & CI/CD
 | Ferramenta | Papel no Projeto |
 | :--- | :--- |
-| **dbt-bigquery** | Camada `intermediate` (dedup PF/PJ, `LAG()` MDR), **Snapshot SCD Type 2** (`dim_taxas_mdr_snapshot`), Star Schema Gold, arrasto diário (MTD) + virada mensal, 31 testes (partida dobrada + paridade entre camadas) e `dbt docs`. |
+| **dbt-bigquery** | Camada `intermediate` (dedup PF/PJ, `LAG()` MDR), **Snapshot SCD Type 2** (`dim_taxas_mdr_snapshot`), Star Schema Gold, arrasto diário (MTD) + virada mensal, 32 testes (partida dobrada, balanço contábil global linha a linha + paridade entre camadas) e `dbt docs`. |
 | **Apache Airflow (Docker Local)** | DAG multicloud (`fin_reconciliation_e2e_closing`) com fan-out paralelo, flag de virada mensal, retries exponenciais, SLA 60 min, callbacks Discord, testes `pytest` e **drill de backfill idempotente 2×** (custo cloud \$0). |
 | **Terraform, Polars/Pydantic & GitHub Actions** | 100% IaC (`terraform validate`), Data Contracts YAML vetorizados, **Gitleaks** (secret scan), `ruff`, `sqlfluff`, `pytest` (14 testes) e `uv` (Python 3.12). |
 
@@ -113,8 +113,8 @@ Saída real consultada diretamente no BigQuery após o processamento completo de
 
 - **KPIs Acoplados de Saúde (sem mascarar perdas na DLQ):**
   - **Cobertura de Ingestão (Pré-Bronze):** **`99,80%`** aceitos (`5.075.000 / 5.085.000`) | **Taxa de DLQ Contratual:** **`0,1967%`** (`10.000` registros, SLO `< 0,5%`).
-  - **Taxa de Conciliação na Gold:** **`97,99%`** (`4.899.705 / 5.000.000`), com **`R\$ 43.370.542,02`** em exposição/divergência líquida (`R\$ 31.106,02` de centavos MDR + `R\$ 43.339.436,00` de órfãos sem crédito bancário) e `R\$ 31.567.271,14` brutos em chargebacks estornados antes da liquidação.
-  - **Nota de Calibração de SLO:** o alvo `≥ 97,0%` no Dataplex Aspect (`reconciliation-audit`, exigindo **simultaneamente** conciliação `≥ 97%` **e** DLQ pré-Bronze `< 0,5%` para `HEALTHY`) é calibrado para os ~2% de anomalias injetadas propositalmente no gerador sintético; em produção bancária/adquirente real, o SLO típico de conciliação automática é **`≥ 99,5%–99,9%`**.
+  - **Taxa de Conciliação na Gold:** **`97,99%`** (`4.899.705 / 5.000.000`), com **`R\$ 43.370.542,02`** em exposição/divergência *(base líquida, `SUM(ABS)`)* (`R\$ 31.106,02` de centavos MDR + `R\$ 43.339.436,00` de órfãos sem crédito bancário) e **`R\$ 30.885.806,65` líquidos (`R\$ 31.567.271,14` brutos)** em chargebacks estornados antes da liquidação.
+  - **Nota de Calibração de SLO:** o alvo `≥ 97,0%` no Dataplex Aspect (`reconciliation-audit`, exigindo **simultaneamente** conciliação `≥ 97%` **e** DLQ pré-Bronze + inválidos reais na Quarentena `< 0,5%` para `HEALTHY`) é calibrado para os ~2% de anomalias injetadas propositalmente no gerador sintético; em produção bancária/adquirente real, o SLO típico de conciliação automática (por volume e por R\$) é **`≥ 99,5%–99,9%`**.
 - **Provas de Integridade & Confiabilidade:** `dbt build` **`PASS=45 WARN=0 ERROR=0`** (partida dobrada linha a linha + **balanço contábil global linha a linha nos 5 status** `Expected Net == Settled + Chargeback + Divergence` + paridade entre camadas `100%`), Dataform **`7/7` assertions**, Dataplex Auto Data Quality **`100.0 / 100`** (5 dimensões em 250.473 linhas), Cloud Workflows **`e552a056` `SUCCEEDED`** (Dataform REST API, `divergence_brl: 43370542.02`) + **`01cde874` `FAILED_CONTRACT`** (< 4s bloqueando *schema drift* com alerta Discord real) e **backfill idempotente 2×** mantendo exatamente `5.000.000` linhas e `0` duplicatas.
 
 ### Evidências Visuais em Nuvem (Databricks & GCP)
